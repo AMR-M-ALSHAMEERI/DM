@@ -35,7 +35,7 @@ This repository includes a ready-to-install Windows setup: `dist/FlashDownloadMa
 
 ---
 
-## Developer notes (optional)
+## Developer notes
 If you intend to work on the app:
 - The GUI is built with Tkinter and packaged with PyInstaller.
 - The installer is created with Inno Setup. The repository keeps only the built setup EXE; installer scripts are intentionally excluded.
@@ -47,4 +47,5 @@ Tip: When modifying icons/assets in the app, ensure the application icon is embe
 - YouTube issues: ensure yt-dlp can access the video; for best results, have ffmpeg available in PATH.
 
 ## License
+
 MIT
