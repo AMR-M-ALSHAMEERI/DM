@@ -12,6 +12,7 @@ setup(
         "yt-dlp==2025.8.11",
         "tqdm==4.67.1",
         "Pillow==10.4.0",
+        "ffmpeg-python==0.2.0",
     ],
     entry_points={
         'console_scripts': [
