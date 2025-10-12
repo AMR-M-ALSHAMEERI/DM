@@ -1,1 +1,82 @@
-__pycache__
+# Top-level Git ignore rules for this project
+# Keep the Windows installer in Git; ignore most build artifacts.
+
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyd
+*.so
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# Distribution / packaging
+build/
+# Ignore everything in dist except the installer EXE produced by Inno Setup
+# The Inno script outputs: dist/FlashDownloadManagerSetup.exe
+# We keep that file in Git as requested.
+dist/*
+!dist/FlashDownloadManagerSetup.exe
+
+# Installer, eggs and packaging metadata
+*.egg-info/
+.eggs/
+*.egg
+wheels/
+
+# Ignore installer sources/scripts (keep only the built setup .exe)
+installer/
+*.iss
+
+# PyInstaller artifacts (keep .spec files if you tweak them)
+# *.spec  # uncomment to ignore spec files if you don't plan to customize them
+*.manifest
+
+# Logs and temp files
+pip-log.txt
+pip-delete-this-directory.txt
+*.log
+*.tmp
+
+# Unit test / coverage reports
+htmlcov/
+.tox/
+.nox/
+.coverage
+.coverage.*
+.cache
+nosetests.xml
+coverage.xml
+*.cover
+*.py,cover
+.pytest_cache/
+
+# Type checkers
+.mypy_cache/
+.dmypy.json
+
+# IDE/editor
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# OS-specific files
+.DS_Store
+Thumbs.db
+ehthumbs.db
+desktop.ini
+
+# App runtime state (do not version user data)
+history.json
+settings.json
+
+# Misc
+*.bak
+*.swp
+*.swo
