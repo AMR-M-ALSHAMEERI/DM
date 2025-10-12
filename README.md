@@ -1,96 +1,50 @@
-gi# File Downloader & YouTube Downloader GUI
+## Flash Download Manager
 
-#### Video Demo: <INSERT_YOUTUBE_VIDEO_URL_HERE>
+Fast, simple, and reliable downloads for Windows with a clean GUI. Supports direct file URLs and YouTube videos (via yt-dlp), with resume/pause/cancel and clear progress (percentage, speed, ETA).
 
-## Description
-
-This project is a Python-based application with both a command-line and a graphical user interface (GUI) for downloading files and YouTube videos. It supports resuming, pausing, and cancelling downloads, and provides real-time progress, speed, and ETA information. The GUI is built with Tkinter and supports quality selection for YouTube videos.
+This repository includes a ready-to-install Windows setup: `dist/FlashDownloadManagerSetup.exe`.
 
 ---
+
+## Install (Windows)
+- Download `dist/FlashDownloadManagerSetup.exe` from this repository.
+- Run the setup. It will:
+   - Install to “Program Files” by default
+   - Create a Start Menu shortcut (and optionally a Desktop shortcut)
+
+## Run
+- Launch “Flash Download Manager” from the Start Menu (or Desktop if you chose the shortcut).
+- Paste a URL, choose options if needed, and start the download.
+- For YouTube, enable YouTube mode and pick the desired quality.
 
 ## Features
-- Download any file from a direct URL with resume, pause, and cancel support
-- Download YouTube videos with quality selection (using `yt-dlp`)
-- Real-time progress bar with percentage, speed, and ETA
-- Automatic filename and filetype detection
-- Open file or folder after download completes
-- Smart URL validation and error handling
-
----
-
-## Project Structure
-
-- `project.py`: Core download logic for files and YouTube, used by both CLI and GUI
-- `gui.py`: Tkinter-based GUI for user-friendly downloads
-- `test_project.py`: Unit tests for core logic
-- `requirements.txt`: All dependencies, version-pinned
-
----
-
-## Installation
-
-1. Clone the repository and navigate to the project folder.
-2. Install dependencies:
-
-```bash
-pip install -r requirements.txt
-```
-
-3. (Recommended for YouTube downloads) Install the ffmpeg binary and add it to your system PATH:
-   - Download from: https://www.gyan.dev/ffmpeg/builds/
-   - Extract and add the `bin` folder to your PATH
-
----
-
-## Usage
-
-### Command-Line
-
-Download a file:
-```bash
-python project.py https://example.com/file.pdf
-```
-
-Download a file with custom name:
-```bash
-python project.py https://example.com/file.pdf -o myfile.pdf
-```
-
-Download a YouTube video:
-```bash
-python project.py --youtube https://youtube.com/watch?v=VIDEO_ID
-```
-
-### GUI
-
-Run the GUI:
-```bash
-python gui.py
-```
-
-- Paste a URL and (optionally) select output file
-- For YouTube, check "YouTube Mode" and select quality
-- Use Pause/Resume and Cancel as needed
-- When finished, use the Open File/Folder buttons
-
----
+- Download from direct URLs with resume, pause, and cancel
+- YouTube downloads with quality selection (yt-dlp)
+- Real-time progress: percentage, speed, and ETA
+- Automatic filename/type detection
+- Open file/folder after completion
+- Friendly error handling
 
 ## Requirements
+- Windows 10/11
+- Internet connection
+- Optional: ffmpeg in PATH for the best YouTube experience (muxing/merging)
 
-- Python 3.8+
-- requests==2.32.4
-- yt-dlp==2025.8.11
-- tqdm==4.67.1
-- ffmpeg-python==0.2.0
-
----
-
-## Notes
-- For best YouTube experience, install ffmpeg and add it to your PATH
-- All downloads are resumable and cancellable from the GUI
-- Tested on Windows (should work on Linux/Mac with minor tweaks)
+## Uninstall
+- Use “Add or Remove Programs” in Windows Settings, or the Uninstall shortcut from the Start Menu entry.
 
 ---
+
+## Developer notes (optional)
+If you intend to work on the app:
+- The GUI is built with Tkinter and packaged with PyInstaller.
+- The installer is created with Inno Setup. The repository keeps only the built setup EXE; installer scripts are intentionally excluded.
+
+Tip: When modifying icons/assets in the app, ensure the application icon is embedded in the executable and set at runtime so it appears in the title bar and taskbar.
+
+## Troubleshooting
+- Taskbar icon missing after update: unpin, run the app once, then pin again.
+- YouTube issues: ensure yt-dlp can access the video; for best results, have ffmpeg available in PATH.
 
 ## License
 MIT
