@@ -18,6 +18,8 @@ from typing import Callable, Optional, Tuple
 import mimetypes
 import yt_dlp
 from tqdm import tqdm
+import json
+import time
 
 
 def main() -> int:
@@ -80,6 +82,59 @@ def _get_remote_file_info(url: str) -> Tuple[int, str]:
     except requests.RequestException:
         # If HEAD request fails, return defaults so download can continue
         return 0, ''
+
+def get_category(filename, content_type=None):
+    ext = os.path.splitext(filename)[1].lower()
+    if ext in ['.mp4', '.avi', '.mov', '.mkv']:
+        return 'Video'
+    elif ext in ['.mp3', '.wav', '.aac']:
+        return 'Audio'
+    elif ext in ['.pdf', '.doc', '.docx', '.txt']:
+        return 'Document'
+    elif ext in ['.jpg', '.jpeg', '.png', '.gif']:
+        return 'Image'
+    elif ext in ['.zip', '.rar', '.7z']:
+        return 'Archive'
+    else:
+        if content_type:
+            if 'video' in content_type:
+                return 'Video'
+            if 'audio' in content_type:
+                return 'Audio'
+            if 'image' in content_type:
+                return 'Image'
+            if 'pdf' in content_type or 'document' in content_type:
+                return 'Document'
+        return 'Other'
+
+def save_history_entry(entry):
+    history_path = os.path.join(os.path.dirname(__file__), 'history.json')
+    try:
+        if os.path.exists(history_path):
+            with open(history_path, 'r', encoding='utf-8') as f:
+                try:
+                    history = json.load(f)
+                    if not isinstance(history, list):
+                        history = []
+                except Exception as e:
+                    print(f"Error loading history.json: {e}")
+                    history = []
+        else:
+            history = []
+    except Exception as e:
+        print(f"Error handling history file: {e}")
+        history = []
+    
+    # Ensure filename is absolute
+    entry["filename"] = os.path.abspath(entry["filename"])
+    
+    history.append(entry)
+    try:
+        with open(history_path, 'w', encoding='utf-8') as f:
+            json.dump(history, f, indent=2)
+        print(f"History updated successfully. Now contains {len(history)} entries.")
+    except Exception as e:
+        print(f"Error saving history.json: {e}")
 
 def download_file(
     url: str,
@@ -181,12 +236,6 @@ def download_file(
             # Ensure completion is reported
             if downloaded > 0:  # Only report if something was downloaded
                 progress_callback(downloaded, max(downloaded, total_size))
-                
-                # Verify file was downloaded successfully
-                if os.path.exists(filename) and os.path.getsize(filename) > 0:
-                    return True
-                else:
-                    return False
         else:
             # CLI mode with tqdm progress bar
             with open(filename, mode) as file, \
@@ -205,7 +254,17 @@ def download_file(
         if not os.path.exists(filename) or os.path.getsize(filename) == 0:
             print("Error: Download failed - empty or missing file")
             return False
-                
+
+        # Save to history on success
+        entry = {
+            "url": url,
+            "filename": os.path.abspath(filename),  # Ensure absolute path
+            "timestamp": int(time.time()),
+            "category": get_category(filename, content_type),
+            "is_youtube": False,
+            "status": "completed"
+        }
+        save_history_entry(entry)
         return True
         
     except requests.RequestException as e:
@@ -253,13 +312,26 @@ def download_youtube(
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             print("Downloading video in best available quality...")
             ydl.download([url])
-
+            # Try to get output filename
+            info = ydl.extract_info(url, download=False)
+            title = info.get('title', 'youtube_video')
+            ext = info.get('ext', 'mp4')
+            filename = f"{title}.{ext}"
+        # Save to history on success
+        entry = {
+            "url": url,
+            "filename": os.path.abspath(filename),
+            "timestamp": int(time.time()),
+            "category": "Video",
+            "is_youtube": True,
+            "status": "completed"
+        }
+        save_history_entry(entry)
         return True
 
     except Exception as e:
         print(f"YouTube download failed: {str(e)}")
         return False
-
 
 def _youtube_progress_hook(d):
     """Helper function to display YouTube download progress"""
@@ -292,8 +364,6 @@ def validate_url(url: str) -> bool:
             return True
     except ValueError:
         return False
-
-
 
 if __name__ == "__main__":
     main()

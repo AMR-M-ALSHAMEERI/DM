@@ -8,6 +8,7 @@ import traceback
 import time
 from datetime import datetime
 import collections
+import re
 
 # Try to import PIL - if not available, provide fallback
 PIL_AVAILABLE = False
@@ -321,6 +322,173 @@ class SettingsDialog(tk.Toplevel):
             return False
 
 
+class HistoryDialog(tk.Toplevel):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.title("Download History")
+        self.geometry("700x400")
+        self.resizable(True, True)
+        self.grab_set()
+        self.parent = parent
+
+        # Search/filter controls
+        control_frame = ttk.Frame(self)
+        control_frame.pack(fill=tk.X, padx=10, pady=5)
+
+        ttk.Label(control_frame, text="Search:").pack(side=tk.LEFT)
+        self.search_var = tk.StringVar()
+        search_entry = ttk.Entry(control_frame, textvariable=self.search_var, width=30)
+        search_entry.pack(side=tk.LEFT, padx=5)
+        self.search_var.trace_add("write", lambda *a: self.update_table())
+
+        ttk.Label(control_frame, text="Category:").pack(side=tk.LEFT, padx=(10,0))
+        self.category_var = tk.StringVar(value="All")
+        category_combo = ttk.Combobox(control_frame, textvariable=self.category_var, values=["All", "Video", "Audio", "Document", "Image", "Archive", "Other"], state="readonly", width=12)
+        category_combo.pack(side=tk.LEFT, padx=5)
+        self.category_var.trace_add("write", lambda *a: self.update_table())
+
+        # Add refresh button with more prominence
+        refresh_btn = ttk.Button(control_frame, text="↻ Refresh", command=self.reload_and_update)
+        refresh_btn.pack(side=tk.RIGHT, padx=5)
+        
+        export_btn = ttk.Button(control_frame, text="Export as CSV", command=self.export_csv)
+        export_btn.pack(side=tk.RIGHT, padx=5)
+
+        # Table with scrollbar
+        table_frame = ttk.Frame(self)
+        table_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
+        
+        # Add scrollbars
+        y_scrollbar = ttk.Scrollbar(table_frame)
+        y_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        
+        columns = ("timestamp", "category", "filename", "url", "status")
+        self.tree = ttk.Treeview(table_frame, columns=columns, show="headings", yscrollcommand=y_scrollbar.set)
+        for col in columns:
+            self.tree.heading(col, text=col.capitalize())
+            self.tree.column(col, width=120 if col != "url" else 250, anchor=tk.W)
+        
+        y_scrollbar.config(command=self.tree.yview)
+        self.tree.pack(fill=tk.BOTH, expand=True)
+
+        # Double-click to open file/folder
+        self.tree.bind("<Double-1>", self.on_double_click)
+
+        # Status bar
+        self.status_bar = ttk.Label(self, text="", anchor=tk.W)
+        self.status_bar.pack(fill=tk.X, padx=10, pady=(0, 5))
+
+        # Load history
+        self.history = []
+        self.reload_and_update()
+
+    def reload_and_update(self):
+        self.load_history()
+        self.update_table()
+        self.status_bar.config(text=f"Showing {len(self.tree.get_children())} of {len(self.history)} total downloads")
+
+    def load_history(self):
+        import json
+        history_path = os.path.join(os.path.dirname(__file__), 'history.json')
+        try:
+            if os.path.exists(history_path):
+                with open(history_path, 'r', encoding='utf-8') as f:
+                    self.history = json.load(f)
+                    if not isinstance(self.history, list):
+                        self.status_bar.config(text="Error: History file format is invalid")
+                        self.history = []
+            else:
+                self.status_bar.config(text="No history file found")
+                self.history = []
+        except Exception as e:
+            self.status_bar.config(text=f"Error loading history: {str(e)}")
+            self.history = []
+
+    def update_table(self):
+        search = self.search_var.get().lower()
+        category = self.category_var.get()
+        
+        # Clear existing items
+        for row in self.tree.get_children():
+            self.tree.delete(row)
+            
+        # Exit early if no history
+        if not self.history:
+            self.status_bar.config(text="No download history available")
+            return
+            
+        # Add filtered items
+        displayed = 0
+        for entry in reversed(self.history):
+            # Skip entries without required fields
+            if not all(key in entry for key in ["filename", "url", "category", "timestamp"]):
+                continue
+                
+            # Apply category filter
+            if category != "All" and entry.get("category") != category:
+                continue
+                
+            # Apply search filter
+            if search and not (
+                search in entry.get("filename", "").lower() or
+                search in entry.get("url", "").lower() or
+                search in entry.get("category", "").lower()
+            ):
+                continue
+                
+            # Format timestamp
+            ts = datetime.fromtimestamp(entry.get("timestamp", 0)).strftime("%Y-%m-%d %H:%M")
+            
+            # Add to tree
+            self.tree.insert("", "end", values=(
+                ts,
+                entry.get("category", ""),
+                entry.get("filename", ""),
+                entry.get("url", ""),
+                entry.get("status", "")
+            ))
+            displayed += 1
+            
+        # Update status
+        self.status_bar.config(text=f"Showing {displayed} of {len(self.history)} total downloads")
+
+    def on_double_click(self, event):
+        item = self.tree.selection()
+        if not item:
+            return
+        values = self.tree.item(item[0], "values")
+        filename = values[2]
+        if os.path.exists(filename):
+            try:
+                os.startfile(filename)
+            except Exception as e:
+                messagebox.showerror("Error", f"Could not open file:\n{e}")
+        else:
+            messagebox.showinfo("File Not Found", f"File not found:\n{filename}")
+
+    def export_csv(self):
+        import csv
+        from tkinter import filedialog
+        path = filedialog.asksaveasfilename(defaultextension=".csv", filetypes=[("CSV files", "*.csv")])
+        if not path:
+            return
+        try:
+            with open(path, "w", newline='', encoding="utf-8") as f:
+                writer = csv.writer(f)
+                writer.writerow(["timestamp", "category", "filename", "url", "status"])
+                for entry in self.history:
+                    ts = datetime.fromtimestamp(entry.get("timestamp", 0)).strftime("%Y-%m-%d %H:%M")
+                    writer.writerow([
+                        ts,
+                        entry.get("category", ""),
+                        entry.get("filename", ""),
+                        entry.get("url", ""),
+                        entry.get("status", "")
+                    ])
+            messagebox.showinfo("Export Complete", f"History exported to:\n{path}")
+        except Exception as e:
+            messagebox.showerror("Export Error", f"Could not export history:\n{e}")
+
 class DownloaderGUI(tk.Tk):
     """Simple GUI wrapper for the downloader project."""
 
@@ -329,6 +497,9 @@ class DownloaderGUI(tk.Tk):
         self.title("Fast Download Manager")  # Changed from "File & YouTube Downloader"
         self.geometry("800x500")
         self.minsize(600, 400)
+        
+        # Initialize history_dialog attribute
+        self.history_dialog = None
         
         # Load settings - renamed from config to settings_dict
         self.settings_dict = self.load_config()
@@ -416,7 +587,11 @@ class DownloaderGUI(tk.Tk):
         self.bind("<F1>", lambda event: self._show_about())
         self.bind("<Escape>", lambda event: self._handle_escape())
         self.bind("<Control-q>", lambda event: self.quit())
+        self.bind("<Control-h>", lambda event: self.open_history())
         
+        self._last_clipboard_url = ""
+        self.after(1000, self._check_clipboard_for_url)  # Start clipboard monitoring
+
     def load_config(self):
         """Load configuration from file"""
         config_path = os.path.join(os.path.dirname(__file__), 'settings.json')
@@ -729,6 +904,9 @@ class DownloaderGUI(tk.Tk):
         file_menu.add_command(label="Settings", 
                              command=self.open_settings, 
                              accelerator="Ctrl+S")
+        file_menu.add_command(label="History", 
+                             command=self.open_history, 
+                             accelerator="Ctrl+H")  # <-- Added
         file_menu.add_separator()
         file_menu.add_command(label="Exit", 
                              command=self.quit, 
@@ -757,6 +935,14 @@ class DownloaderGUI(tk.Tk):
         # Use configure method instead of config to set the menu
         self.configure(menu=menu_bar)
     
+    def open_history(self):
+        # Create or raise history dialog
+        if self.history_dialog is None or not self.history_dialog.winfo_exists():
+            self.history_dialog = HistoryDialog(self)
+        else:
+            self.history_dialog.focus_force()  # Bring to front
+            self.history_dialog.reload_and_update()  # Refresh data
+
     def _show_shortcuts(self):
         """Display keyboard shortcuts dialog"""
         shortcuts_window = tk.Toplevel(self)
@@ -1112,6 +1298,11 @@ class DownloaderGUI(tk.Tk):
             )
             self._apply_icon(close_btn, "close", (16, 16), compound=tk.LEFT)
             close_btn.pack(side=tk.LEFT, padx=10)
+            
+            # Update history dialog if open
+            if self.history_dialog and self.history_dialog.winfo_exists():
+                self.history_dialog.reload_and_update()
+                
         else:
             self._show_status("Download failed", "Error")
             self._update_status_bar(f"Download failed: {error}", True)
@@ -1415,6 +1606,23 @@ def get_icon(name: str, size: Optional[Tuple[int, int]] = None) -> tk.PhotoImage
         
         # Bind the close button to the Escape key
         about_window.bind("<Escape>", lambda e: about_window.destroy())
+
+    def _check_clipboard_for_url(self):
+        try:
+            clipboard = self.clipboard_get()
+            if clipboard != self._last_clipboard_url and self._is_downloadable_url(clipboard):
+                self._last_clipboard_url = clipboard
+                # Optionally: auto-fill or prompt user
+                if messagebox.askyesno("Detected Download Link", f"Download this URL?\n{clipboard}"):
+                    self.url_var.set(clipboard)
+            # else: ignore
+        except Exception:
+            pass  # Clipboard empty or not text
+        self.after(1000, self._check_clipboard_for_url)  # Check again in 1 second
+
+    def _is_downloadable_url(self, url):
+        # Simple check for http(s) URLs
+        return re.match(r'^https?://', url)
 
 # Add this code to run the application when the script is executed directly
 if __name__ == "__main__":
