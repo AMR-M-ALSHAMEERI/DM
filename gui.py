@@ -494,7 +494,7 @@ class DownloaderGUI(tk.Tk):
 
     def __init__(self) -> None:
         super().__init__()
-        self.title("Fast Download Manager")  # Changed from "File & YouTube Downloader"
+        self.title("Fast Download Manager")
         self.geometry("800x500")
         self.minsize(600, 400)
         
@@ -504,6 +504,18 @@ class DownloaderGUI(tk.Tk):
         # Load settings - renamed from config to settings_dict
         self.settings_dict = self.load_config()
         
+        # --- Load logo image once for all dialogs and titlebars ---
+        self.logo_photo = None
+        logo_path = os.path.join(os.path.dirname(__file__), "logo.png")
+        if os.path.exists(logo_path):
+            try:
+                img = Image.open(logo_path)
+                img = img.resize((96, 96), Image.LANCZOS)
+                self.logo_photo = ImageTk.PhotoImage(img)
+                self.iconphoto(True, self.logo_photo)
+            except Exception as e:
+                print(f"Error loading logo for iconphoto: {e}")
+
         # Try importing the fallback icons first if normal icons fail
         global ICONS_AVAILABLE
         try:
@@ -939,9 +951,19 @@ class DownloaderGUI(tk.Tk):
         # Create or raise history dialog
         if self.history_dialog is None or not self.history_dialog.winfo_exists():
             self.history_dialog = HistoryDialog(self)
+            if self.logo_photo:
+                self.history_dialog.iconphoto(True, self.logo_photo)
         else:
-            self.history_dialog.focus_force()  # Bring to front
-            self.history_dialog.reload_and_update()  # Refresh data
+            self.history_dialog.focus_force()
+            self.history_dialog.reload_and_update()
+            if self.logo_photo:
+                self.history_dialog.iconphoto(True, self.logo_photo)
+
+    def open_settings(self):
+        """Open settings dialog"""
+        dlg = SettingsDialog(self)
+        if self.logo_photo:
+            dlg.iconphoto(True, self.logo_photo)
 
     def _show_shortcuts(self):
         """Display keyboard shortcuts dialog"""
@@ -949,12 +971,8 @@ class DownloaderGUI(tk.Tk):
         shortcuts_window.title("Keyboard Shortcuts")
         shortcuts_window.grab_set()
         shortcuts_window.resizable(False, False)
-        
-        if ICONS_AVAILABLE:
-            try:
-                shortcuts_window.iconphoto(True, get_icon("app_icon", (32, 32)))
-            except Exception:
-                pass
+        if self.logo_photo:
+            shortcuts_window.iconphoto(True, self.logo_photo)
         
         frame = ttk.Frame(shortcuts_window, padding=15)
         frame.pack(fill=tk.BOTH, expand=True)
@@ -1566,40 +1584,33 @@ def get_icon(name: str, size: Optional[Tuple[int, int]] = None) -> tk.PhotoImage
             self._show_status("Could not fetch video qualities.", "Warning")
 
     def _show_about(self):
-        """Show about dialog"""
         about_window = tk.Toplevel(self)
         about_window.title("About")
         about_window.resizable(False, False)
         about_window.grab_set()
-        
-        if ICONS_AVAILABLE:
-            try:
-                about_window.iconphoto(True, get_icon("app_icon", (32, 32)))
-            except Exception:
-                pass
-        
+        if self.logo_photo:
+            about_window.iconphoto(True, self.logo_photo)
         frame = ttk.Frame(about_window, padding=20)
         frame.pack(fill=tk.BOTH, expand=True)
+
+        # App name at the top
+        ttk.Label(frame, text="Flash Download Manager", font=("", 18, "bold")).pack(pady=(0, 16))
+
+        # Logo image below the name (larger size)
+        if self.logo_photo:
+            logo_label = ttk.Label(frame, image=self.logo_photo)
+            logo_label.image = self.logo_photo
+            logo_label.pack(pady=(0, 16))
         
-        if ICONS_AVAILABLE:
-            app_icon = get_icon("app_icon", (64, 64))
-            icon_label = ttk.Label(frame, image=app_icon)
-            icon_label.image = app_icon  # Keep reference
-            icon_label.pack(pady=10)
-        
-        # Updated application name, version, and description
-        ttk.Label(frame, text="Fast Download Manager", font=("", 12, "bold")).pack()
-        ttk.Label(frame, text="Version 1.0").pack()
-        ttk.Label(frame, text="A powerful download management application").pack(pady=5)
-        
-        ttk.Separator(frame).pack(fill=tk.X, pady=10)
-        
-        # Updated copyright year and added developer names
+        # Other info below the logo
+        ttk.Label(frame, text="Version 1.0", font=("", 12)).pack()
+        ttk.Label(frame, text="A powerful download management application", font=("", 11)).pack(pady=7)
+        ttk.Separator(frame).pack(fill=tk.X, pady=12)
         ttk.Label(frame, text="© 2025").pack()
         ttk.Label(frame, text="Developed By: Huthayfa (App Core and Functions), Amr (UI and Experience).").pack()
         
         button_frame = ttk.Frame(frame)
-        button_frame.pack(pady=10)
+        button_frame.pack(pady=14)
         
         close_btn = ttk.Button(button_frame, text="Close", command=about_window.destroy)
         close_btn.pack()
@@ -1624,9 +1635,43 @@ def get_icon(name: str, size: Optional[Tuple[int, int]] = None) -> tk.PhotoImage
         # Simple check for http(s) URLs
         return re.match(r'^https?://', url)
 
+def show_splash():
+    import tkinter as tk
+    from PIL import Image, ImageTk
+    import os
+
+    splash = tk.Tk()
+    splash.overrideredirect(True)
+    splash.geometry("350x350")
+    splash.configure(bg="white")
+
+    # Center the splash on the screen
+    splash.update_idletasks()
+    width = 350
+    height = 350
+    x = (splash.winfo_screenwidth() // 2) - (width // 2)
+    y = (splash.winfo_screenheight() // 2) - (height // 2)
+    splash.geometry(f"{width}x{height}+{x}+{y}")
+
+    logo_path = os.path.join(os.path.dirname(__file__), "logo.png")
+    if os.path.exists(logo_path):
+        img = Image.open(logo_path)
+        img = img.resize((128, 128), Image.LANCZOS)
+        photo = ImageTk.PhotoImage(img)
+        logo_label = tk.Label(splash, image=photo, bg="white")
+        logo_label.image = photo
+        logo_label.pack(pady=(40, 10))
+    tk.Label(splash, text="Flash Download Manager", font=("Arial", 18, "bold"), bg="white").pack(pady=(0, 5))
+    tk.Label(splash, text="Version 1.0", font=("Arial", 12), bg="white").pack()
+    tk.Label(splash, text="Loading...", font=("Arial", 11), bg="white", fg="#888").pack(pady=(20, 0))
+
+    splash.after(1800, splash.destroy)  # Show for 1.8 seconds
+    splash.mainloop()
+
 # Add this code to run the application when the script is executed directly
 if __name__ == "__main__":
     try:
+        show_splash()  # <-- Add this line before launching the main app
         app = DownloaderGUI()
         app.mainloop()
     except Exception as e:
