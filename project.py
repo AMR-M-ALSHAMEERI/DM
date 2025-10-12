@@ -86,6 +86,7 @@ def download_file(
     filename: str = None,
     resume: bool = True,
     progress_callback: Optional[Callable[[int, int], None]] = None,
+    override_confirm: bool = False,
 ) -> bool:
     """
     Download a file from the given URL with resume capability.
@@ -94,6 +95,8 @@ def download_file(
         url: URL to download from
         filename: Optional custom filename to save as
         resume: Whether to attempt resuming partial downloads
+        progress_callback: Function to call with download progress
+        override_confirm: Skip overwrite confirmation (GUI has already handled it)
         
     Returns:
         bool: True if download successful, False otherwise
@@ -134,12 +137,27 @@ def download_file(
             mode = 'ab'  # Append mode for resume
         else:
             if os.path.exists(filename):
-                response = input(f"File {filename} exists. Overwrite? (y/n): ")
-                if response.lower() != 'y':
-                    print("Download cancelled")
+                # Check if we need to prompt for overwrite
+                if override_confirm:
+                    # GUI has already confirmed, just proceed with overwrite
+                    headers = {}
+                    mode = 'wb'
+                elif progress_callback:
+                    # In GUI mode but override not set, this shouldn't happen
+                    # Default to safe behavior - don't overwrite without confirmation
+                    print("Warning: Attempting to overwrite in GUI mode without confirmation")
                     return False
-            headers = {}
-            mode = 'wb'  # Write mode for fresh download
+                else:
+                    # CLI mode, prompt for confirmation
+                    response = input(f"File {filename} exists. Overwrite? (y/n): ")
+                    if response.lower() != 'y':
+                        print("Download cancelled")
+                        return False
+                    headers = {}
+                    mode = 'wb'  # Write mode for fresh download
+            else:
+                headers = {}
+                mode = 'wb'  # Write mode for fresh download
             
         # Start download
         response = requests.get(url, stream=True, headers=headers)
@@ -150,21 +168,8 @@ def download_file(
             print("Resume not supported by server, starting fresh download")
             initial_pos = 0
             mode = 'wb'
-            
-        # Download with progress bar
-        with open(filename, mode) as file, \
-             tqdm(
-                 desc=filename,
-                 initial=initial_pos,
-                 total=total_size,
-                 unit='iB',
-                 unit_scale=True,
-                 unit_divisor=1024,
-             ) as progress_bar:
-            
-            for data in response.iter_content(chunk_size=1024):
-                size = file.write(data)
-                progress_bar.update(size)
+        
+        # Download with appropriate progress handling
         if progress_callback:
             downloaded = initial_pos
             with open(filename, mode) as file:
@@ -172,9 +177,18 @@ def download_file(
                     size = file.write(data)
                     downloaded += size
                     progress_callback(downloaded, total_size)
+            
             # Ensure completion is reported
-            progress_callback(total_size, total_size)
+            if downloaded > 0:  # Only report if something was downloaded
+                progress_callback(downloaded, max(downloaded, total_size))
+                
+                # Verify file was downloaded successfully
+                if os.path.exists(filename) and os.path.getsize(filename) > 0:
+                    return True
+                else:
+                    return False
         else:
+            # CLI mode with tqdm progress bar
             with open(filename, mode) as file, \
                  tqdm(
                      desc=filename,

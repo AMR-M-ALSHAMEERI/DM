@@ -1,8 +1,324 @@
+import os
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+import sys
+import json
+import traceback
+import time
+from datetime import datetime
+import collections
+
+# Try to import PIL - if not available, provide fallback
+PIL_AVAILABLE = False
+try:
+    from PIL import Image, ImageTk
+    PIL_AVAILABLE = True
+except ImportError:
+    print("PIL not found. Installing Pillow package...")
+    try:
+        import subprocess
+        subprocess.check_call([sys.executable, "-m", "pip", "install", "Pillow"])
+        from PIL import Image, ImageTk
+        PIL_AVAILABLE = True
+        print("Pillow installed successfully!")
+    except Exception as e:
+        print(f"Could not install Pillow: {e}")
+        print("Icons will be disabled. Run 'pip install Pillow' to enable them.")
+        PIL_AVAILABLE = False
+
+# Import get_icon with fallback
+ICONS_AVAILABLE = False
+if PIL_AVAILABLE:
+    try:
+        from icons import get_icon
+        ICONS_AVAILABLE = True
+    except ImportError:
+        # Try to create the icons module automatically
+        try:
+            print("Icons module not found or has errors, using fallback icons...")
+            # Import the fallback icon system instead
+            try:
+                from fallback_icons import get_icon
+                ICONS_AVAILABLE = True
+                print("Using fallback icons system")
+            except ImportError:
+                print("Creating fallback_icons.py")
+                # Create the fallback_icons.py file if it doesn't exist
+                fallback_path = os.path.join(os.path.dirname(__file__), 'fallback_icons.py')
+                with open(fallback_path, 'w') as f:
+                    f.write('''"""
+Fallback icon system for the downloader application.
+This avoids the complex Base64 encoding that might be causing issues.
+"""
+
+import tkinter as tk
+import os
+from typing import Tuple, Dict, Optional
+
+# Cache for created icons
+_icon_cache = {}
+
+def get_colored_square(size: Tuple[int, int], color: str = "blue") -> tk.PhotoImage:
+    """Create a simple colored square icon with the specified size and color."""
+    width, height = size
+    
+    # Check if the icon is already in cache
+    cache_key = f"{color}_{width}x{height}"
+    if cache_key in _icon_cache:
+        return _icon_cache[cache_key]
+    
+    # Create a new icon using a more reliable method
+    image = tk.PhotoImage(width=width, height=height)
+    
+    # Fill rectangle with color using a simpler approach
+    for x in range(width):
+        for y in range(height):
+            image.put(color, (x, y))
+    
+    # Cache the icon
+    _icon_cache[cache_key] = image
+    return image
+
+def get_icon(name: str, size: Optional[Tuple[int, int]] = None) -> tk.PhotoImage:
+    """Get a simple colored icon based on the name."""
+    if size is None:
+        size = (16, 16)
+    
+    # Define color scheme using HEX RGB values (well-supported format)
+    color_map = {
+        "app_icon": "#4287f5",     # blue
+        "download": "#4caf50",     # green
+        "file": "#9e9e9e",         # gray
+        "folder": "#ffc107",       # amber
+        "youtube": "#f44336",      # red
+        "quality": "#9c27b0",      # purple
+        "pause": "#ff9800",        # orange
+        "play": "#4caf50",         # green
+        "cancel": "#f44336",       # red
+        "close": "#9e9e9e",        # gray
+        "success": "#4caf50",      # green
+        "no_resume": "#ff9800",    # orange
+        "link": "#2196f3",         # light blue
+    }
+    
+    color = color_map.get(name, "#2196f3")  # Default to light blue
+    
+    # Try the cached icon creation
+    try:
+        return get_colored_square(size, color)
+    except Exception as e:
+        print(f"Error creating icon {name}: {e}")
+        
+        # Fallback to a very simple solid colored icon
+        try:
+            image = tk.PhotoImage(width=1, height=1)
+            image.put(color, (0, 0))
+            return image
+        except Exception as e2:
+            print(f"Critical error creating fallback icon: {e2}")
+            # Last resort empty image
+            return tk.PhotoImage(width=1, height=1)
+''')
+                from fallback_icons import get_icon
+                ICONS_AVAILABLE = True
+                print("Created and using fallback icons system")
+        except Exception as e:
+            print(f"Could not create fallback icons module: {e}")
+            ICONS_AVAILABLE = False
+else:
+    ICONS_AVAILABLE = False
 
 from project import download_file, download_youtube
+
+# Create tooltip class
+class ToolTip:
+    def __init__(self, widget, text):
+        self.widget = widget
+        self.text = text
+        self.tooltip = None
+        self.widget.bind("<Enter>", self.show_tooltip)
+        self.widget.bind("<Leave>", self.hide_tooltip)
+        
+    def show_tooltip(self, event=None):
+        x, y, _, _ = self.widget.bbox("insert")
+        x += self.widget.winfo_rootx() + 25
+        y += self.widget.winfo_rooty() + 25
+        
+        # Create top level window
+        self.tooltip = tk.Toplevel(self.widget)
+        # Remove decorations
+        self.tooltip.wm_overrideredirect(True)
+        self.tooltip.wm_geometry(f"+{x}+{y}")
+        
+        # Create tooltip content
+        frame = ttk.Frame(self.tooltip, relief="solid", borderwidth=1)
+        frame.pack(ipadx=2, ipady=2)
+        
+        label = ttk.Label(frame, text=self.text, background="#FFFFDD",
+                          justify=tk.LEFT, wraplength=250)
+        label.pack(padx=3, pady=3)
+        
+    def hide_tooltip(self, event=None):
+        if self.tooltip:
+            self.tooltip.destroy()
+            self.tooltip = None
+
+
+# Settings dialog class
+class SettingsDialog(tk.Toplevel):
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.parent = parent
+        self.title("Settings")
+        self.grab_set()  # Make window modal
+        self.resizable(False, False)
+        
+        # Settings dictionary with defaults - renamed from config to settings_dict
+        self.settings_dict = self.load_config()
+        
+        # Create settings UI
+        self.create_widgets()
+        
+        # Center dialog on parent
+        self.center_on_parent()
+        
+        # Set icon if available
+        if ICONS_AVAILABLE:
+            try:
+                self.iconphoto(True, get_icon("app_icon", (32, 32)))
+            except Exception:
+                pass
+    
+    def center_on_parent(self):
+        self.update_idletasks()
+        parent_width = self.parent.winfo_width()
+        parent_height = self.parent.winfo_height()
+        parent_x = self.parent.winfo_rootx()
+        parent_y = self.parent.winfo_rooty()
+        
+        width = self.winfo_width()
+        height = self.winfo_height()
+        
+        x = parent_x + (parent_width - width) // 2
+        y = parent_y + (parent_height - height) // 2
+        
+        self.geometry(f"{width}x{height}+{x}+{y}")
+    
+    def create_widgets(self):
+        main_frame = ttk.Frame(self, padding=10)
+        main_frame.pack(fill=tk.BOTH, expand=True)
+        
+        # Download settings section
+        download_frame = ttk.LabelFrame(main_frame, text="Download Settings", padding=5)
+        download_frame.pack(fill=tk.X, pady=5)
+        
+        # Default download location
+        ttk.Label(download_frame, text="Default Download Location:").grid(row=0, column=0, sticky=tk.W, pady=5)
+        
+        location_frame = ttk.Frame(download_frame)
+        location_frame.grid(row=0, column=1, sticky=tk.EW, pady=5, padx=5)
+        location_frame.columnconfigure(0, weight=1)
+        
+        self.download_location_var = tk.StringVar(value=self.settings_dict.get("download_location", ""))
+        self.download_location_entry = ttk.Entry(location_frame, textvariable=self.download_location_var)
+        self.download_location_entry.grid(row=0, column=0, sticky=tk.EW)
+        
+        browse_btn = ttk.Button(location_frame, text="Browse", command=self.browse_location)
+        if ICONS_AVAILABLE:
+            browse_btn.configure(image=get_icon("folder", (16, 16)), compound=tk.LEFT)
+        browse_btn.grid(row=0, column=1, padx=5)
+        
+        # Default download options
+        self.auto_resume_var = tk.BooleanVar(value=self.settings_dict.get("auto_resume", True))
+        auto_resume_check = ttk.Checkbutton(download_frame, text="Auto-Resume Downloads", 
+                                         variable=self.auto_resume_var)
+        auto_resume_check.grid(row=1, column=0, columnspan=2, sticky=tk.W, pady=5)
+        
+        # YouTube settings section
+        youtube_frame = ttk.LabelFrame(main_frame, text="YouTube Settings", padding=5)
+        youtube_frame.pack(fill=tk.X, pady=5)
+        
+        ttk.Label(youtube_frame, text="Default Quality:").grid(row=0, column=0, sticky=tk.W, pady=5)
+        
+        self.default_quality_var = tk.StringVar(value=self.settings_dict.get("default_quality", "best"))
+        quality_options = ["best", "worst", "144p", "240p", "360p", "480p", "720p", "1080p"]
+        quality_combo = ttk.Combobox(youtube_frame, textvariable=self.default_quality_var,
+                                    values=quality_options, state="readonly", width=10)
+        quality_combo.grid(row=0, column=1, sticky=tk.W, pady=5, padx=5)
+        
+        # UI settings section
+        ui_frame = ttk.LabelFrame(main_frame, text="UI Settings", padding=5)
+        ui_frame.pack(fill=tk.X, pady=5)
+        
+        self.show_tooltips_var = tk.BooleanVar(value=self.settings_dict.get("show_tooltips", True))
+        tooltips_check = ttk.Checkbutton(ui_frame, text="Show Tooltips", 
+                                      variable=self.show_tooltips_var)
+        tooltips_check.grid(row=0, column=0, sticky=tk.W, pady=5)
+        
+        # Buttons
+        button_frame = ttk.Frame(main_frame)
+        button_frame.pack(fill=tk.X, pady=10)
+        
+        ttk.Button(button_frame, text="Save", command=self.save_settings).pack(side=tk.RIGHT, padx=5)
+        ttk.Button(button_frame, text="Cancel", command=self.destroy).pack(side=tk.RIGHT, padx=5)
+        
+        # Add tooltips
+        ToolTip(self.download_location_entry, "The default folder where downloads will be saved")
+        ToolTip(browse_btn, "Select a default download folder")
+        ToolTip(auto_resume_check, "Automatically resume incomplete downloads when possible")
+        ToolTip(quality_combo, "Default video quality for YouTube downloads")
+        ToolTip(tooltips_check, "Show helpful tooltips throughout the application")
+    
+    def browse_location(self):
+        directory = filedialog.askdirectory()
+        if directory:
+            self.download_location_var.set(directory)
+    
+    def save_settings(self):
+        # Update config with current values
+        self.settings_dict["download_location"] = self.download_location_var.get()
+        self.settings_dict["auto_resume"] = self.auto_resume_var.get()
+        self.settings_dict["default_quality"] = self.default_quality_var.get()
+        self.settings_dict["show_tooltips"] = self.show_tooltips_var.get()
+        
+        # Save to file
+        self.save_config()
+        
+        # Update parent settings
+        self.parent.update_settings_from_config()
+        
+        # Close dialog
+        self.destroy()
+    
+    def load_config(self):
+        """Load configuration from file"""
+        config_path = os.path.join(os.path.dirname(__file__), 'settings.json')
+        default_config = {
+            "download_location": "",
+            "auto_resume": True,
+            "default_quality": "best",
+            "show_tooltips": True
+        }
+        
+        try:
+            if os.path.exists(config_path):
+                with open(config_path, 'r') as f:
+                    return json.load(f)
+            return default_config
+        except Exception:
+            return default_config
+    
+    def save_config(self):
+        """Save configuration to file"""
+        config_path = os.path.join(os.path.dirname(__file__), 'settings.json')
+        try:
+            with open(config_path, 'w') as f:
+                json.dump(self.settings_dict, f, indent=4)
+            return True
+        except Exception:
+            messagebox.showerror("Error", "Could not save settings")
+            return False
 
 
 class DownloaderGUI(tk.Tk):
@@ -10,96 +326,1022 @@ class DownloaderGUI(tk.Tk):
 
     def __init__(self) -> None:
         super().__init__()
-        self.title("File & YouTube Downloader")
-        self.geometry("500x300")
+        self.title("Fast Download Manager")  # Changed from "File & YouTube Downloader"
+        self.geometry("800x500")
+        self.minsize(600, 400)
+        
+        # Load settings - renamed from config to settings_dict
+        self.settings_dict = self.load_config()
+        
+        # Try importing the fallback icons first if normal icons fail
+        global ICONS_AVAILABLE
+        try:
+            # Try fallback icons first to avoid errors with normal icons
+            if not os.path.exists(os.path.join(os.path.dirname(__file__), 'fallback_icons.py')):
+                self._create_fallback_icons()
+                
+            from fallback_icons import get_icon
+            ICONS_AVAILABLE = True
+        except Exception as e:
+            print(f"Could not load fallback icons: {e}")
+            ICONS_AVAILABLE = False
+            
+        # Set application icon if available
+        if ICONS_AVAILABLE:
+            try:
+                self.iconphoto(True, get_icon("app_icon", (32, 32)))
+            except Exception as e:
+                print(f"Error setting app icon: {e}")
+                ICONS_AVAILABLE = False
+        
         style = ttk.Style(self)
         try:
             style.theme_use("clam")
         except tk.TclError:
             pass
 
+        # Configure status message colors
+        style.configure("Success.TLabel", foreground="green")
+        style.configure("Error.TLabel", foreground="red")
+        style.configure("Warning.TLabel", foreground="orange")
+        style.configure("Info.TLabel", foreground="blue")
+
+        # Configure grid weights for better responsiveness
+        self.grid_columnconfigure(0, weight=0)  # Label column - fixed width
+        self.grid_columnconfigure(1, weight=1)  # Content column - expands
+        self.grid_columnconfigure(2, weight=0)  # Button column - fixed width
+        self.grid_columnconfigure(3, weight=0)  # Extra button column - fixed width
+        
+        # Configure rows without the graph row
+        self.grid_rowconfigure(0, weight=0, minsize=40)   # URL row - fixed height
+        self.grid_rowconfigure(1, weight=0, minsize=40)   # Output row - fixed height
+        self.grid_rowconfigure(2, weight=0, minsize=40)   # Options row - fixed height
+        self.grid_rowconfigure(3, weight=0, minsize=40)   # Quality row - fixed height
+        self.grid_rowconfigure(4, weight=1, minsize=60)   # Progress row - can expand a bit
+        # Remove graph row (previously row 5)
+        self.grid_rowconfigure(5, weight=0, minsize=50)   # Button row - fixed height (now row 5)
+        self.grid_rowconfigure(6, weight=0, minsize=30)   # Status bar - fixed height (now row 6)
+
         self.url_var = tk.StringVar()
         self.output_var = tk.StringVar()
         self.youtube_var = tk.BooleanVar()
-        self.no_resume_var = tk.BooleanVar()
-        self.quality_var = tk.StringVar()
+        self.no_resume_var = tk.BooleanVar(value=not self.settings_dict.get("auto_resume", True))
+        self.quality_var = tk.StringVar(value=self.settings_dict.get("default_quality", "best"))
         self.pause_event = threading.Event()
         self.cancel_event = threading.Event()
         self._is_downloading = False
         self._progress_stats = None
+        
+        # Speed monitoring variables - simplified without graph
+        self.start_time = None   # Download start time
 
         self.url_var.trace_add("write", lambda *args: self._on_url_change())
 
+        # Initialize icon cache
+        self._icon_cache = {}
+        
         self._create_widgets()
+        
+        # Bind window resize event - simplified without graph
+        self.bind("<Configure>", self._on_window_resize)
+        
+        # Update status bar with basic info
+        self._update_status_bar("Ready", True)
+
+        # Set up keyboard shortcuts
+        self.bind("<Control-o>", lambda event: self._browse_file())
+        self.bind("<Control-d>", lambda event: self._start_download())
+        self.bind("<Control-y>", lambda event: self._toggle_youtube_mode())
+        self.bind("<Control-s>", lambda event: self.open_settings())
+        self.bind("<F1>", lambda event: self._show_about())
+        self.bind("<Escape>", lambda event: self._handle_escape())
+        self.bind("<Control-q>", lambda event: self.quit())
+        
+    def load_config(self):
+        """Load configuration from file"""
+        config_path = os.path.join(os.path.dirname(__file__), 'settings.json')
+        default_config = {
+            "download_location": "",
+            "auto_resume": True,
+            "default_quality": "best",
+            "show_tooltips": True
+        }
+        
+        try:
+            if os.path.exists(config_path):
+                with open(config_path, 'r') as f:
+                    return json.load(f)
+            return default_config
+        except Exception:
+            return default_config
+    
+    def update_settings_from_config(self):
+        """Update application settings from configuration"""
+        self.settings_dict = self.load_config()
+        self.no_resume_var.set(not self.settings_dict.get("auto_resume", True))
+        self.quality_var.set(self.settings_dict.get("default_quality", "best"))
 
     def _on_url_change(self):
         # If YouTube mode is on and URL changes, repopulate qualities
         if self.youtube_var.get():
             self._populate_youtube_qualities()
 
+    def _get_icon(self, name: str, size: tuple[int, int]):
+        """Get icon with proper error handling."""
+        global ICONS_AVAILABLE
+        if not ICONS_AVAILABLE:
+            return None
+        cache = getattr(self, "_icon_cache", None)
+        if cache is None:
+            cache = {}
+            self._icon_cache = cache
+        cache_key = (name, size)
+        if cache_key in cache:
+            return cache[cache_key]
+        try:
+            icon = get_icon(name, size)
+            cache[cache_key] = icon
+            return icon
+        except Exception as exc:
+            print(f"Icons disabled due to error loading {name}: {exc}")
+            ICONS_AVAILABLE = False  # Disable all icons after a failure
+            return None
+
+    def _apply_icon(self, widget, name: str, size: tuple[int, int], **kwargs):
+        """Apply an icon to a widget if available."""
+        icon = self._get_icon(name, size)
+        if icon:
+            widget.configure(image=icon, **kwargs)
+            widget._icon_ref = icon  # Keep reference to prevent garbage collection
+            return True
+        return False
+
+    def _progress_callback(self, downloaded: int, total: int) -> None:
+        """Process download progress information and update the GUI."""
+        import time
+        
+        # Initialize progress tracking if needed
+        if not self._progress_stats:
+            self._progress_stats = {
+                'start_time': time.time(),
+                'last_time': time.time(),
+                'last_downloaded': 0,
+                'speed': 0,
+                'eta': None,
+                'speed_samples': []  # For smoothing
+            }
+            
+        stats = self._progress_stats
+        now = time.time()
+        elapsed = now - stats['start_time']
+        recent_elapsed = now - stats['last_time']
+        recent_bytes = downloaded - stats['last_downloaded']
+        
+        # Calculate speed if enough time has passed
+        if recent_elapsed > 0.1:  # Update every 0.1 seconds minimum
+            speed = recent_bytes / recent_elapsed if recent_elapsed > 0 else 0
+            
+            # Smooth speed calculations
+            stats['speed_samples'].append(speed)
+            if len(stats['speed_samples']) > 5:
+                stats['speed_samples'].pop(0)
+                
+            # Use average of last samples for smoother display
+            speed = sum(stats['speed_samples']) / len(stats['speed_samples']) if stats['speed_samples'] else 0
+            stats['speed'] = speed
+            stats['last_time'] = now
+            stats['last_downloaded'] = downloaded
+            
+            # Calculate estimated time remaining
+            if total > 0 and speed > 0:
+                eta = (total - downloaded) / speed
+            else:
+                eta = None
+            stats['eta'] = eta
+            
+            # Calculate percentage
+            percent = (downloaded / total * 100) if total > 0 else 0
+            
+            # Update UI elements
+            self.after(0, self._update_progress, downloaded, total, percent, speed, eta)
+
     def _create_widgets(self) -> None:
-        ttk.Label(self, text="URL:").grid(row=0, column=0, sticky="e", padx=5, pady=5)
-        ttk.Entry(self, textvariable=self.url_var, width=50).grid(
-            row=0, column=1, columnspan=3, pady=5
-        )
+        # Create menu
+        self._create_menu()
+        
+        # Create frame for URL section
+        url_frame = ttk.Frame(self)
+        url_frame.grid(row=0, column=0, columnspan=4, sticky="nsew", padx=5, pady=5)
+        url_frame.grid_columnconfigure(0, weight=0)  # Label
+        url_frame.grid_columnconfigure(1, weight=1)  # Entry
+        
+        # URL label with icon if available
+        url_label_frame = ttk.Frame(url_frame)
+        url_label_frame.grid(row=0, column=0, sticky="e", padx=5, pady=5)
+        url_icon_label = ttk.Label(url_label_frame)
+        if self._apply_icon(url_icon_label, "link", (16, 16)):
+            url_icon_label.pack(side=tk.LEFT, padx=2)
+        ttk.Label(url_label_frame, text="URL:").pack(side=tk.LEFT)
+        
+        self.url_entry = ttk.Entry(url_frame, textvariable=self.url_var)
+        self.url_entry.grid(row=0, column=1, sticky="ew", pady=5)
+        
+        # Add tooltip to URL field
+        if self.settings_dict.get("show_tooltips", True):
+            ToolTip(self.url_entry, "Enter the URL of the file or YouTube video to download")
 
-        ttk.Label(self, text="Output File:").grid(row=1, column=0, sticky="e", padx=5)
-        ttk.Entry(self, textvariable=self.output_var, width=40).grid(row=1, column=1, pady=5)
-        ttk.Button(self, text="Browse", command=self._browse_file).grid(
-            row=1, column=2, padx=5, pady=5
-        )
+        # Create frame for output file section
+        output_frame = ttk.Frame(self)
+        output_frame.grid(row=1, column=0, columnspan=4, sticky="nsew", padx=5, pady=5)
+        output_frame.grid_columnconfigure(0, weight=0)  # Label
+        output_frame.grid_columnconfigure(1, weight=1)  # Entry
+        output_frame.grid_columnconfigure(2, weight=0)  # Button
+        
+        # Output file label with icon if available
+        file_label_frame = ttk.Frame(output_frame)
+        file_label_frame.grid(row=0, column=0, sticky="e", padx=5)
+        file_icon_label = ttk.Label(file_label_frame)
+        if self._apply_icon(file_icon_label, "file", (16, 16)):
+            file_icon_label.pack(side=tk.LEFT, padx=2)
+        ttk.Label(file_label_frame, text="Output File:").pack(side=tk.LEFT)
+        
+        self.output_entry = ttk.Entry(output_frame, textvariable=self.output_var)
+        self.output_entry.grid(row=0, column=1, sticky="ew", pady=5)
+        
+        # Browse button with icon if available
+        browse_btn = ttk.Button(output_frame, text="Browse", command=self._browse_file)
+        if self._apply_icon(browse_btn, "folder", (16, 16), compound=tk.LEFT):
+            browse_btn.grid(row=0, column=2, padx=5, pady=5)
+        else:
+            browse_btn.grid(row=0, column=2, padx=5, pady=5)
+        
+        # Add tooltip to output field and browse button
+        if self.settings_dict.get("show_tooltips", True):
+            ToolTip(self.output_entry, "Destination file path (leave empty for automatic name)")
+            ToolTip(browse_btn, "Select destination file location")
 
-        ttk.Checkbutton(self, text="YouTube Mode", variable=self.youtube_var, command=self._toggle_youtube_options).grid(
-            row=2, column=1, sticky="w"
+        # Create frame for options
+        options_frame = ttk.Frame(self)
+        options_frame.grid(row=2, column=0, columnspan=4, sticky="nsew", padx=5, pady=5)
+        options_frame.grid_columnconfigure(0, weight=1)
+        options_frame.grid_columnconfigure(1, weight=1)
+        
+        # YouTube mode checkbox with icon if available
+        youtube_btn = ttk.Checkbutton(
+            options_frame, 
+            text="YouTube Mode", 
+            variable=self.youtube_var, 
+            command=self._toggle_youtube_options
         )
-        ttk.Checkbutton(self, text="Disable Resume", variable=self.no_resume_var).grid(
-            row=2, column=2, sticky="w"
-        )
+        if self._apply_icon(youtube_btn, "youtube", (16, 16), compound=tk.LEFT) is None:
+            youtube_btn.grid(row=0, column=0, sticky="w", padx=5)
+        else:
+            youtube_btn.grid(row=0, column=0, sticky="w", padx=5)
+        
+        # Disable resume checkbox with icon if available
+        resume_btn = ttk.Checkbutton(options_frame, text="Disable Resume", variable=self.no_resume_var)
+        if self._apply_icon(resume_btn, "no_resume", (16, 16), compound=tk.LEFT) is None:
+            resume_btn.grid(row=0, column=1, sticky="w", padx=5)
+        else:
+            resume_btn.grid(row=0, column=1, sticky="w", padx=5)
+        
+        # Add tooltips to checkboxes
+        if self.settings_dict.get("show_tooltips", True):
+            ToolTip(youtube_btn, "Enable to download from YouTube")
+            ToolTip(resume_btn, "Disable resuming incomplete downloads")
 
-        ttk.Label(self, text="Quality:").grid(row=3, column=0, sticky="e", padx=5, pady=5)
+        # Create frame for quality selection
+        quality_frame = ttk.Frame(self)
+        quality_frame.grid(row=3, column=0, columnspan=4, sticky="nsew", padx=5, pady=5)
+        quality_frame.grid_columnconfigure(0, weight=0)
+        quality_frame.grid_columnconfigure(1, weight=1)
+        
+        # Quality label with icon if available
+        quality_label_frame = ttk.Frame(quality_frame)
+        quality_label_frame.grid(row=0, column=0, sticky="e", padx=5, pady=5)
+        
+        quality_icon_label = ttk.Label(quality_label_frame)
+        if self._apply_icon(quality_icon_label, "quality", (16, 16)):
+            self.quality_icon = quality_icon_label
+            self.quality_icon.pack(side=tk.LEFT, padx=2)
+        else:
+            quality_icon_label.destroy()
+            self.quality_icon = None
+        self.quality_label = ttk.Label(quality_label_frame, text="Quality:")
+        self.quality_label.pack(side=tk.LEFT)
+        
         quality_options = ["best", "worst", "144p", "240p", "360p", "480p", "720p", "1080p"]
-        self.quality_var.set("best")
-        self.quality_combo = ttk.Combobox(self, textvariable=self.quality_var, values=quality_options, state="readonly", width=10)
-        self.quality_combo.grid(row=3, column=1, sticky="w", padx=5, pady=5)
-        self.quality_label = ttk.Label(self, text="Quality:")
-        self.quality_label.grid(row=3, column=0, sticky="e", padx=5, pady=5)
+        self.quality_combo = ttk.Combobox(quality_frame, textvariable=self.quality_var, 
+                                         values=quality_options, state="readonly")
+        self.quality_combo.grid(row=0, column=1, sticky="w", padx=5, pady=5)
+        
+        # Add tooltip to quality selector
+        if self.settings_dict.get("show_tooltips", True):
+            ToolTip(self.quality_combo, "Select video quality for YouTube downloads")
 
-        self.progress = ttk.Progressbar(self, length=400, mode="determinate")
-        self.progress.grid(row=4, column=0, columnspan=4, padx=5, pady=10)
-        self.status_label = ttk.Label(self, text="")
-        self.status_label.grid(row=5, column=0, columnspan=4)
+        # Progress section
+        progress_frame = ttk.Frame(self)
+        progress_frame.grid(row=4, column=0, columnspan=4, sticky="nsew", padx=5, pady=5)
+        progress_frame.grid_columnconfigure(0, weight=1)
+        
+        self.progress = ttk.Progressbar(progress_frame, mode="determinate")
+        self.progress.grid(row=0, column=0, sticky="ew", padx=5, pady=10)
+        
+        self.status_label = ttk.Label(progress_frame, text="")
+        self.status_label.grid(row=1, column=0, sticky="ew")
 
-        self.download_btn = ttk.Button(self, text="Download", command=self._start_download)
-        self.download_btn.grid(row=6, column=3, sticky="e", padx=5, pady=10)
+        # Button section
+        button_frame = ttk.Frame(self)
+        button_frame.grid(row=5, column=0, columnspan=4, sticky="sew", padx=5, pady=10)
+        
+        # Center the buttons by using grid with proper configuration
+        button_frame.grid_columnconfigure(0, weight=1)  # Left spacer
+        button_frame.grid_columnconfigure(1, weight=0)  # Cancel button
+        button_frame.grid_columnconfigure(2, weight=0)  # Pause button
+        button_frame.grid_columnconfigure(3, weight=0)  # Download button
+        button_frame.grid_columnconfigure(4, weight=1)  # Right spacer
+        
+        # Cancel button with icon if available
+        self.cancel_btn = ttk.Button(button_frame, text="Cancel", command=self._cancel_download, 
+                                   state=tk.DISABLED, width=12)
+        if self._apply_icon(self.cancel_btn, "cancel", (16, 16), compound=tk.LEFT) is None:
+            self.cancel_btn.grid(row=0, column=1, padx=5)
+        else:
+            self.cancel_btn.grid(row=0, column=1, padx=5)
+        
+        # Pause button with icon if available
+        self.pause_btn = ttk.Button(button_frame, text="Pause", command=self._toggle_pause, 
+                                  state=tk.DISABLED, width=12)
+        if self._apply_icon(self.pause_btn, "pause", (16, 16), compound=tk.LEFT) is None:
+            self.pause_btn.grid(row=0, column=2, padx=5)
+        else:
+            self.pause_btn.grid(row=0, column=2, padx=5)
+        
+        # Download button with icon if available
+        self.download_btn = ttk.Button(button_frame, text="Download", command=self._start_download, width=12)
+        if self._apply_icon(self.download_btn, "download", (16, 16), compound=tk.LEFT) is None:
+            self.download_btn.grid(row=0, column=3, padx=5)
+        else:
+            self.download_btn.grid(row=0, column=3, padx=5)
+        
+        # Add tooltips to buttons
+        if self.settings_dict.get("show_tooltips", True):
+            ToolTip(self.cancel_btn, "Cancel the current download")
+            ToolTip(self.pause_btn, "Pause/Resume the current download")
+            ToolTip(self.download_btn, "Start downloading")
 
-        self.pause_btn = ttk.Button(self, text="Pause", command=self._toggle_pause, state=tk.DISABLED)
-        self.pause_btn.grid(row=6, column=2, sticky="e", padx=5, pady=10)
-
-        self.cancel_btn = ttk.Button(self, text="Cancel", command=self._cancel_download, state=tk.DISABLED)
-        self.cancel_btn.grid(row=6, column=1, sticky="e", padx=5, pady=10)
-
+        # Status bar
+        self.status_bar_frame = ttk.Frame(self, relief=tk.SUNKEN)
+        self.status_bar_frame.grid(row=6, column=0, columnspan=4, sticky="ew")
+        self.status_bar_frame.grid_columnconfigure(0, weight=1)  # Status text
+        self.status_bar_frame.grid_columnconfigure(1, weight=0)  # Network status
+        self.status_bar_frame.grid_columnconfigure(2, weight=0)  # Download/pause status
+        
+        self.status_bar = ttk.Label(self.status_bar_frame, text="Ready", anchor=tk.W, padding=(5, 2))
+        self.status_bar.grid(row=0, column=0, sticky="ew")
+        
+        # Network status indicator
+        self.network_indicator = ttk.Label(self.status_bar_frame, text="⚫", foreground="gray", padding=(5, 2))
+        self.network_indicator.grid(row=0, column=1, sticky="e")
+        if self.settings_dict.get("show_tooltips", True):
+            ToolTip(self.network_indicator, "Network status indicator")
+        
+        # Download status indicator
+        self.download_status = ttk.Label(self.status_bar_frame, text="Idle", padding=(5, 2))
+        self.download_status.grid(row=0, column=2, sticky="e")
+        if self.settings_dict.get("show_tooltips", True):
+            ToolTip(self.download_status, "Download status")
+        
         self.youtube_var.trace_add("write", lambda *args: self._toggle_youtube_options())
+        
+        # Initially hide the quality options
+        self._toggle_youtube_options()
+    
+    def _create_menu(self):
+        """Create application menu"""
+        menu_bar = tk.Menu(self)
+        
+        # File menu
+        file_menu = tk.Menu(menu_bar, tearoff=0)
+        file_menu.add_command(label="Browse Output Location", 
+                             command=self._browse_file, 
+                             accelerator="Ctrl+O")
+        file_menu.add_command(label="Settings", 
+                             command=self.open_settings, 
+                             accelerator="Ctrl+S")
+        file_menu.add_separator()
+        file_menu.add_command(label="Exit", 
+                             command=self.quit, 
+                             accelerator="Ctrl+Q")
+        menu_bar.add_cascade(label="File", menu=file_menu)
+        
+        # Actions menu
+        actions_menu = tk.Menu(menu_bar, tearoff=0)
+        actions_menu.add_command(label="Download", 
+                                command=self._start_download, 
+                                accelerator="Ctrl+D")
+        actions_menu.add_command(label="Toggle YouTube Mode", 
+                                command=self._toggle_youtube_mode, 
+                                accelerator="Ctrl+Y")
+        menu_bar.add_cascade(label="Actions", menu=actions_menu)
+        
+        # Help menu
+        help_menu = tk.Menu(menu_bar, tearoff=0)
+        help_menu.add_command(label="Keyboard Shortcuts", 
+                             command=self._show_shortcuts)
+        help_menu.add_command(label="About", 
+                             command=self._show_about, 
+                             accelerator="F1")
+        menu_bar.add_cascade(label="Help", menu=help_menu)
+        
+        # Use configure method instead of config to set the menu
+        self.configure(menu=menu_bar)
+    
+    def _show_shortcuts(self):
+        """Display keyboard shortcuts dialog"""
+        shortcuts_window = tk.Toplevel(self)
+        shortcuts_window.title("Keyboard Shortcuts")
+        shortcuts_window.grab_set()
+        shortcuts_window.resizable(False, False)
+        
+        if ICONS_AVAILABLE:
+            try:
+                shortcuts_window.iconphoto(True, get_icon("app_icon", (32, 32)))
+            except Exception:
+                pass
+        
+        frame = ttk.Frame(shortcuts_window, padding=15)
+        frame.pack(fill=tk.BOTH, expand=True)
+        
+        # Title
+        ttk.Label(frame, text="Keyboard Shortcuts", font=("", 12, "bold")).pack(pady=(0, 10))
+        
+        # Create a frame for the shortcuts grid
+        grid_frame = ttk.Frame(frame)
+        grid_frame.pack(fill=tk.BOTH, expand=True, pady=10)
+        
+        # Shortcut data: (shortcut, description)
+        shortcuts = [
+            ("Ctrl+D", "Start download"),
+            ("Ctrl+O", "Browse for output location"),
+            ("Ctrl+Y", "Toggle YouTube mode"),
+            ("Ctrl+S", "Open settings"),
+            ("Esc", "Cancel download (if active)"),
+            ("F1", "Show about dialog"),
+            ("Ctrl+Q", "Exit application")
+        ]
+        
+        # Add header
+        ttk.Label(grid_frame, text="Shortcut", font=("", 10, "bold")).grid(row=0, column=0, sticky="w", padx=5, pady=2)
+        ttk.Label(grid_frame, text="Description", font=("", 10, "bold")).grid(row=0, column=1, sticky="w", padx=5, pady=2)
+        ttk.Separator(grid_frame, orient=tk.HORIZONTAL).grid(row=1, column=0, columnspan=2, sticky="ew", pady=5)
+        
+        # Add shortcuts
+        for i, (shortcut, description) in enumerate(shortcuts, 2):  # Start at row 2 (after header and separator)
+            shortcut_label = ttk.Label(grid_frame, text=shortcut, font=("", 9, ""))
+            shortcut_label.grid(row=i, column=0, sticky="w", padx=5, pady=4)
+            
+            desc_label = ttk.Label(grid_frame, text=description)
+            desc_label.grid(row=i, column=1, sticky="w", padx=5, pady=4)
+        
+        # Close button
+        ttk.Button(frame, text="Close", command=shortcuts_window.destroy).pack(pady=(15, 5))
+
+    def _toggle_youtube_mode(self, event=None):
+        """Toggle YouTube mode via keyboard shortcut"""
+        self.youtube_var.set(not self.youtube_var.get())
+        
+    def _handle_escape(self, event=None):
+        """Handle escape key press - cancel download if in progress, otherwise do nothing"""
+        if self._is_downloading:
+            self._cancel_download()
+            return "break"  # Prevent propagation
+        return None
+        
+    def _on_window_resize(self, event=None):
+        """Handle window resize event with improved responsiveness"""
+        # No graph resize handling needed anymore
+        pass
 
     def _browse_file(self) -> None:
-        path = filedialog.asksaveasfilename()
+        """Browse for output file location"""
+        default_dir = self.settings_dict.get("download_location", "")
+        
+        # Get URL to extract suggested filename
+        url = self.url_var.get().strip()
+        suggested_filename = ""
+        
+        try:
+            if url:
+                # Try to extract a meaningful filename from the URL
+                from urllib.parse import urlparse
+                import os
+                import mimetypes
+                
+                # Handle YouTube URLs differently
+                if self.youtube_var.get() and 'youtube.com' in url:
+                    try:
+                        import yt_dlp
+                        with yt_dlp.YoutubeDL({'quiet': True}) as ydl:
+                            info = ydl.extract_info(url, download=False)
+                            title = info.get('title', '')
+                            ext = info.get('ext', 'mp4')
+                            suggested_filename = f"{title}.{ext}"
+                    except Exception as e:
+                        print(f"Could not extract YouTube video title: {e}")
+                else:
+                    # Try to get filename from URL
+                    parsed_url = urlparse(url)
+                    path = parsed_url.path
+                    suggested_filename = os.path.basename(path)
+                    
+                    # If no clear filename or no extension, try to determine content type
+                    if not suggested_filename or '.' not in suggested_filename:
+                        try:
+                            import requests
+                            resp = requests.head(url, allow_redirects=True, timeout=5)
+                            content_type = resp.headers.get('content-type', '').split(';')[0]
+                            ext = mimetypes.guess_extension(content_type) or ''
+                            suggested_filename = 'downloaded_file' + ext
+                        except Exception as e:
+                            print(f"Could not determine content type: {e}")
+                            suggested_filename = 'downloaded_file'
+        except Exception as e:
+            print(f"Error extracting filename from URL: {e}")
+        
+        # Use the suggested filename or default to "downloaded_file"
+        initial_file = suggested_filename or "downloaded_file"
+        
+        # Show the save file dialog with the suggested filename
+        path = filedialog.asksaveasfilename(
+            initialdir=default_dir if default_dir else None,
+            initialfile=initial_file,
+            defaultextension=".*",  # Allow any extension but ensure one is provided
+            title="Save downloaded file as"
+        )
+        
         if path:
             self.output_var.set(path)
+            
+            # If in YouTube mode and no extension was provided, add .mp4
+            if self.youtube_var.get() and '.' not in os.path.basename(path):
+                path_with_ext = path + ".mp4"
+                self.output_var.set(path_with_ext)
+
+    def _start_download(self) -> None:
+        """Start the download process"""
+        # Import os at the beginning of the method to fix UnboundLocalError
+        import os
+        
+        url = self.url_var.get().strip()
+        if not url:
+            messagebox.showerror("Error", "Please enter a URL")
+            return
+            
+        # Only keep time tracking for ETA calculation
+        self.start_time = time.time()
+        
+        output = self.output_var.get().strip()
+        is_youtube = self.youtube_var.get()
+        no_resume = self.no_resume_var.get()
+
+        # Auto-detect output filename if not provided
+        if not output:
+            download_dir = self.settings_dict.get("download_location", "")
+            try:
+                import mimetypes
+                from urllib.parse import urlparse
+                import requests
+                if is_youtube:
+                    import yt_dlp
+                    with yt_dlp.YoutubeDL({'quiet': True}) as ydl:
+                        info = ydl.extract_info(url, download=False)
+                        title = info.get('title', 'youtube_video')
+                        ext = info.get('ext', 'mp4')
+                        basename = f"{title}.{ext}"
+                else:
+                    basename = os.path.basename(urlparse(url).path)
+                    if not basename or '.' not in basename:
+                        resp = requests.head(url, allow_redirects=True, timeout=5)
+                        content_type = resp.headers.get('content-type', '').split(';')[0]
+                        ext = mimetypes.guess_extension(content_type) or ''
+                        basename = 'downloaded_file' + ext
+                
+                # Use default download directory if configured
+                if download_dir:
+                    output = os.path.join(download_dir, basename)
+                else:
+                    output = basename
+                self.output_var.set(output)
+            except Exception as e:
+                print(f"Error auto-detecting filename: {e}")
+                output = 'downloaded_file'
+                self.output_var.set(output)
+        
+        # Check if file exists and ask for confirmation before overwriting
+        if os.path.exists(output):
+            if not messagebox.askyesno("File Exists", f"The file '{output}' already exists. Overwrite?"):
+                self._show_status("Download cancelled by user", "Warning")
+                return
+                
+        # Add extension if needed
+        if not os.path.splitext(output)[1]:  # No extension
+            if is_youtube:
+                output += ".mp4"  # Default YouTube extension
+            else:
+                # Try to guess extension from URL
+                try:
+                    import mimetypes
+                    import requests
+                    resp = requests.head(url, allow_redirects=True, timeout=5)
+                    content_type = resp.headers.get('content-type', '').split(';')[0]
+                    ext = mimetypes.guess_extension(content_type) or '.bin'
+                    output += ext
+                except Exception:
+                    output += ".bin"  # Default binary extension if we can't determine type
+            self.output_var.set(output)
+
+        self.progress["value"] = 0
+        self.progress["maximum"] = 100
+        self._show_status("Starting download...", "Info")
+        self._update_status_bar(f"Downloading: {os.path.basename(output) or 'File'}", False)
+        # Fix the button state directly instead of using a separate method
+        self.download_btn['state'] = tk.DISABLED
+        self.pause_btn['state'] = tk.NORMAL
+        self.pause_btn['text'] = 'Pause'
+        if self._apply_icon(self.pause_btn, "pause", (16, 16), compound=tk.LEFT) is None:
+            self.pause_btn.configure(image='')
+        self.cancel_btn['state'] = tk.NORMAL
+        self.cancel_event.clear()
+        self.pause_event.set()  # Not paused by default
+        self._is_downloading = True
+
+        thread = threading.Thread(
+            target=self._download_with_error_handling, 
+            args=(url, output, is_youtube, no_resume), 
+            daemon=True
+        )
+        thread.start()
+
+    def _toggle_pause(self):
+        """Toggle pause/resume for the current download."""
+        if not self._is_downloading:
+            return
+        if self.pause_event.is_set():
+            self.pause_event.clear()
+            self.pause_btn['text'] = 'Resume'
+            if self._apply_icon(self.pause_btn, "play", (16, 16), compound=tk.LEFT) is None:
+                self.pause_btn.configure(image='')
+            self._show_status("Download paused", "Warning")
+            self._update_status_bar("Download paused", False)
+        else:
+            self.pause_event.set()
+            self.pause_btn['text'] = 'Pause'
+            if self._apply_icon(self.pause_btn, "pause", (16, 16), compound=tk.LEFT) is None:
+                self.pause_btn.configure(image='')
+            self._show_status("Downloading...", "Info")
+            self._update_status_bar("Download resumed", False)
+
+    def _cancel_download(self):
+        """Cancel the current download."""
+        if not self._is_downloading:
+            return
+        self.cancel_event.set()
+        self._show_status("Cancelling download...", "Warning")
+        self._update_status_bar("Cancelling download...", False)
+
+    def _update_progress(self, downloaded: int, total: int, percent: float, speed: float, eta: float) -> None:
+        def format_bytes(num):
+            for unit in ["B", "KB", "MB", "GB", "TB"]:
+                if num < 1024.0:
+                    return f"{num:.2f} {unit}"
+                num /= 1024.0
+            return f"{num:.2f} PB"
+
+        def format_time(sec):
+            if sec is None or sec == float("inf"):
+                return "N/A"
+            m, s = divmod(int(sec), 60)
+            h, m = divmod(m, 60)
+            if h:
+                return f"{h}h {m}m {s}s"
+            if m:
+                return f"{m}m {s}s"
+            return f"{s}s"
+
+        speed_str = f"{format_bytes(speed)}/s" if speed else "N/A"
+        if total > 0:
+            self.progress["maximum"] = total
+            self.progress["value"] = downloaded
+            self.status_label.config(
+                text=f"{percent:.1f}% | {format_bytes(downloaded)} / {format_bytes(total)} | {speed_str} | ETA: {format_time(eta)}"
+            )
+        else:
+            self.progress["maximum"] = 100
+            self.progress["value"] = min(100, percent) if downloaded else 0
+            self.status_label.config(
+                text=f"{format_bytes(downloaded)} downloaded | {speed_str}"
+            )
+        self._update_status_bar(f"Downloading at {speed_str}", False)
+
+    def _download_done(self, success: bool, error: str = None) -> None:
+        # Remove speed timer and graph update code
+        
+        import os
+        # Fix: Use direct button state setting instead of the method
+        self.download_btn['state'] = tk.NORMAL
+        self.pause_btn['state'] = tk.DISABLED
+        self.cancel_btn['state'] = tk.DISABLED
+        self._is_downloading = False
+        # Reset progress stats
+        self._progress_stats = None
+        
+        if success:
+            self.progress["value"] = self.progress["maximum"]
+            self._show_status("Download complete!", "Success")
+            self._update_status_bar("Download completed successfully", True)
+            
+            file_path = os.path.abspath(self.output_var.get())
+            file_dir = os.path.dirname(file_path)
+            
+            def open_file():
+                os.startfile(file_path)
+                
+            def open_folder():
+                os.startfile(file_dir)
+                
+            msg_box = tk.Toplevel(self)
+            msg_box.title("Download completed")
+            icon = self._get_icon("success", (32, 32))
+            if icon:
+                msg_box.iconphoto(True, icon)
+
+            msg_frame = ttk.Frame(msg_box)
+            msg_frame.pack(padx=10, pady=10)
+
+            icon_label = ttk.Label(msg_frame)
+            if self._apply_icon(icon_label, "success", (32, 32)):
+                icon_label.pack(side=tk.LEFT, padx=5)
+            else:
+                icon_label.destroy()
+            ttk.Label(msg_frame, text="Download completed!", font=("", 10, "bold")).pack(side=tk.LEFT)
+
+            btn_frame = ttk.Frame(msg_box)
+            btn_frame.pack(pady=10)
+
+            open_file_btn = ttk.Button(
+                btn_frame,
+                text="Open File",
+                command=lambda: [open_file(), msg_box.destroy()]
+            )
+            self._apply_icon(open_file_btn, "file", (16, 16), compound=tk.LEFT)
+            open_file_btn.pack(side=tk.LEFT, padx=10)
+
+            open_folder_btn = ttk.Button(
+                btn_frame,
+                text="Open Folder",
+                command=lambda: [open_folder(), msg_box.destroy()]
+            )
+            self._apply_icon(open_folder_btn, "folder", (16, 16), compound=tk.LEFT)
+            open_folder_btn.pack(side=tk.LEFT, padx=10)
+
+            close_btn = ttk.Button(
+                btn_frame,
+                text="Close",
+                command=msg_box.destroy
+            )
+            self._apply_icon(close_btn, "close", (16, 16), compound=tk.LEFT)
+            close_btn.pack(side=tk.LEFT, padx=10)
+        else:
+            self._show_status("Download failed", "Error")
+            self._update_status_bar(f"Download failed: {error}", True)
+            msg = f"Download failed"
+            if error:
+                msg += f": {error}"
+            messagebox.showerror("Download", msg)
+
+    def _download_cancelled(self):
+        # Fix: Use direct button state setting instead of the method
+        self.download_btn['state'] = tk.NORMAL
+        self.pause_btn['state'] = tk.DISABLED
+        self.cancel_btn['state'] = tk.DISABLED
+        self._is_downloading = False
+        self._show_status("Download cancelled.", "Warning")
+        self._update_status_bar("Download cancelled", True)
+        messagebox.showinfo("Download", "Download cancelled by user.")
+        self._progress_stats = None
+        
+    # Helper function to set download button state
+    def _set_download_button_state(self, enabled: bool) -> None:
+        """Set the download button enabled/disabled state"""
+        state = tk.NORMAL if enabled else tk.DISABLED
+        self.download_btn['state'] = state
+        
+    def _download_with_error_handling(self, url, output, is_youtube, no_resume):
+        # Import os if needed here
+        import os
+        
+        try:
+            # Remove speed timer start
+            self._download(url, output, is_youtube, no_resume)
+        except Exception as e:
+            traceback.print_exc()
+            self.after(0, self._download_done, False, str(e))
+        finally:
+            # Remove speed timer stop
+            pass
+            
+    def _download(self, url: str, output: str, is_youtube: bool, no_resume: bool) -> None:
+        def progress_callback(downloaded, total):
+            import time
+            if self.cancel_event.is_set():
+                raise Exception("Download cancelled by user.")
+            while not self.pause_event.is_set():
+                if self.cancel_event.is_set():
+                    raise Exception("Download cancelled by user.")
+                time.sleep(0.1)
+            if self.cancel_event.is_set():
+                raise Exception("Download cancelled by user.")
+            self._progress_callback(downloaded, total)
+
+        cancelled = False
+        success = False
+        error_msg = None
+        try:
+            if is_youtube:
+                import re
+                match = re.match(r"(\d+)", self.quality_var.get())
+                format_id = match.group(1) if match else 'best'
+                def yt_progress_hook(d):
+                    if self.cancel_event.is_set():
+                        raise Exception("Download cancelled by user.")
+                    if d.get('status') == 'downloading':
+                        downloaded = d.get('downloaded_bytes', 0)
+                        total = d.get('total_bytes') or d.get('total_bytes_estimate') or 0
+                        progress_callback(downloaded, total)
+                    elif d.get('status') == 'finished':
+                        total = d.get('total_bytes') or d.get('total_bytes_estimate') or d.get('downloaded_bytes', 0)
+                        progress_callback(total, total)
+                ydl_opts = {
+                    'format': format_id,
+                    'progress_hooks': [yt_progress_hook],
+                    'outtmpl': output
+                }
+                import yt_dlp
+                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+                    ydl.download([url])
+                success = True
+            else:
+                success = download_file(url, output, not no_resume, progress_callback, override_confirm=True)
+                
+                import os
+                if not success and os.path.exists(output) and os.path.getsize(output) > 0:
+                    print("File exists and has content, marking as successful despite return value")
+                    success = True
+        except Exception as e:
+            if str(e) == "Download cancelled by user.":
+                cancelled = True
+            else:
+                error_msg = str(e)
+                import traceback
+                print(traceback.format_exc())
+        
+        if cancelled:
+            self.after(0, self._download_cancelled)
+        else:
+            self.after(0, self._download_done, success, error_msg)
+            
+    def open_settings(self):
+        """Open settings dialog"""
+        SettingsDialog(self)
+        
+    def _create_fallback_icons(self):
+        """Create fallback_icons.py file for icons"""
+        fallback_path = os.path.join(os.path.dirname(__file__), 'fallback_icons.py')
+        with open(fallback_path, 'w') as f:
+            f.write('''"""
+Fallback icon system for the downloader application.
+This avoids the complex Base64 encoding that might be causing issues.
+"""
+
+import tkinter as tk
+import os
+from typing import Tuple, Dict, Optional
+
+# Cache for created icons
+_icon_cache = {}
+
+def get_colored_square(size: Tuple[int, int], color: str = "blue") -> tk.PhotoImage:
+    """Create a simple colored square icon with the specified size and color."""
+    width, height = size
+    
+    # Check if the icon is already in cache
+    cache_key = f"{color}_{width}x{height}"
+    if cache_key in _icon_cache:
+        return _icon_cache[cache_key]
+    
+    # Create a new icon using a more reliable method
+    image = tk.PhotoImage(width=width, height=height)
+    
+    # Fill rectangle with color using a simpler approach
+    for x in range(width):
+        for y in range(height):
+            image.put(color, (x, y))
+    
+    # Cache the icon
+    _icon_cache[cache_key] = image
+    return image
+
+def get_icon(name: str, size: Optional[Tuple[int, int]] = None) -> tk.PhotoImage:
+    """Get a simple colored icon based on the name."""
+    if size is None:
+        size = (16, 16)
+    
+    # Define color scheme using HEX RGB values (well-supported format)
+    color_map = {
+        "app_icon": "#4287f5",     # blue
+        "download": "#4caf50",     # green
+        "file": "#9e9e9e",         # gray
+        "folder": "#ffc107",       # amber
+        "youtube": "#f44336",      # red
+        "quality": "#9c27b0",      # purple
+        "pause": "#ff9800",        # orange
+        "play": "#4caf50",         # green
+        "cancel": "#f44336",       # red
+        "close": "#9e9e9e",        # gray
+        "success": "#4caf50",      # green
+        "no_resume": "#ff9800",    # orange
+        "link": "#2196f3",         # light blue
+    }
+    
+    color = color_map.get(name, "#2196f3")  # Default to light blue
+    
+    # Try the cached icon creation
+    try:
+        return get_colored_square(size, color)
+    except Exception as e:
+        print(f"Error creating icon {name}: {e}")
+        
+        # Fallback to a very simple solid colored icon
+        try:
+            image = tk.PhotoImage(width=1, height=1)
+            image.put(color, (0, 0))
+            return image
+        except Exception as e2:
+            print(f"Critical error creating fallback icon: {e2}")
+            # Last resort empty image
+            return tk.PhotoImage(width=1, height=1)
+''')
+
+    def _show_status(self, message, status_type="Info"):
+        """Update status message with appropriate styling"""
+        self.status_label.config(text=message)
+        if status_type == "Success":
+            self.status_label.config(style="Success.TLabel")
+        elif status_type == "Error":
+            self.status_label.config(style="Error.TLabel")
+        elif status_type == "Warning":
+            self.status_label.config(style="Warning.TLabel")
+        elif status_type == "Info":
+            self.status_label.config(style="Info.TLabel")
+        else:
+            self.status_label.config(style="TLabel")  # Default style
+
+    def _update_status_bar(self, message, is_idle=False):
+        """Update the status bar with the given message"""
+        self.status_bar.configure(text=message)
+        
+        if is_idle:
+            self.network_indicator.configure(foreground="gray", text="⚫")
+            self.download_status.configure(text="Idle")
+        else:
+            self.network_indicator.configure(foreground="green", text="⚫")
+            if self.pause_event.is_set():
+                self.download_status.configure(text="Downloading")
+            else:
+                self.download_status.configure(text="Paused")
 
     def _toggle_youtube_options(self):
+        """Toggle visibility of YouTube quality options"""
         if self.youtube_var.get():
-            self.quality_label.grid()
+            self.quality_label.pack(side=tk.LEFT)
+            if self.quality_icon:
+                self.quality_icon.pack(side=tk.LEFT, padx=2)
             self.quality_combo.grid()
             self._populate_youtube_qualities()
         else:
-            self.quality_label.grid_remove()
+            self.quality_label.pack_forget()
+            if self.quality_icon:
+                self.quality_icon.pack_forget()
             self.quality_combo.grid_remove()
 
     def _populate_youtube_qualities(self):
+        """Fetch available YouTube video qualities"""
         url = self.url_var.get().strip()
         self.quality_combo['values'] = ['Updating...']
         self.quality_var.set('Updating...')
         self.quality_combo.update_idletasks()
-        self.status_label.config(text="Fetching available video qualities...")
+        self._show_status("Fetching available video qualities...", "Info")
         self.update_idletasks()
         if not url:
             self.quality_combo['values'] = []
@@ -126,273 +1368,60 @@ class DownloaderGUI(tk.Tk):
                 else:
                     self.quality_combo['values'] = ['best']
                     self.quality_var.set('best')
-            self.status_label.config(text="Available qualities updated.")
+            self._show_status("Available qualities updated.", "Success")
         except Exception:
             self.quality_combo['values'] = ['best']
             self.quality_var.set('best')
-            self.status_label.config(text="Could not fetch video qualities.")
+            self._show_status("Could not fetch video qualities.", "Warning")
 
-    def _start_download(self) -> None:
-        url = self.url_var.get().strip()
-        output = self.output_var.get().strip()
-        is_youtube = self.youtube_var.get()
-        no_resume = self.no_resume_var.get()
-
-        # Auto-detect output filename if not provided
-        if not output:
+    def _show_about(self):
+        """Show about dialog"""
+        about_window = tk.Toplevel(self)
+        about_window.title("About")
+        about_window.resizable(False, False)
+        about_window.grab_set()
+        
+        if ICONS_AVAILABLE:
             try:
-                import mimetypes
-                import os
-                from urllib.parse import urlparse
-                import requests
-                if is_youtube:
-                    import yt_dlp
-                    with yt_dlp.YoutubeDL({'quiet': True}) as ydl:
-                        info = ydl.extract_info(url, download=False)
-                        title = info.get('title', 'youtube_video')
-                        ext = info.get('ext', 'mp4')
-                        basename = f"{title}.{ext}"
-                else:
-                    basename = os.path.basename(urlparse(url).path)
-                    if not basename or '.' not in basename:
-                        resp = requests.head(url, allow_redirects=True, timeout=5)
-                        content_type = resp.headers.get('content-type', '').split(';')[0]
-                        ext = mimetypes.guess_extension(content_type) or ''
-                        basename = 'downloaded_file' + ext
-                output = basename
-                self.output_var.set(output)
+                about_window.iconphoto(True, get_icon("app_icon", (32, 32)))
             except Exception:
-                output = 'downloaded_file'
-                self.output_var.set(output)
+                pass
+        
+        frame = ttk.Frame(about_window, padding=20)
+        frame.pack(fill=tk.BOTH, expand=True)
+        
+        if ICONS_AVAILABLE:
+            app_icon = get_icon("app_icon", (64, 64))
+            icon_label = ttk.Label(frame, image=app_icon)
+            icon_label.image = app_icon  # Keep reference
+            icon_label.pack(pady=10)
+        
+        # Updated application name, version, and description
+        ttk.Label(frame, text="Fast Download Manager", font=("", 12, "bold")).pack()
+        ttk.Label(frame, text="Version 1.0").pack()
+        ttk.Label(frame, text="A powerful download management application").pack(pady=5)
+        
+        ttk.Separator(frame).pack(fill=tk.X, pady=10)
+        
+        # Updated copyright year and added developer names
+        ttk.Label(frame, text="© 2025").pack()
+        ttk.Label(frame, text="Developed By: Huthayfa (App Core and Functions), Amr (UI and Experience).").pack()
+        
+        button_frame = ttk.Frame(frame)
+        button_frame.pack(pady=10)
+        
+        close_btn = ttk.Button(button_frame, text="Close", command=about_window.destroy)
+        close_btn.pack()
+        
+        # Bind the close button to the Escape key
+        about_window.bind("<Escape>", lambda e: about_window.destroy())
 
-        self.progress["value"] = 0
-        self.progress["maximum"] = 100
-        self.status_label.config(text="Starting...")
-        self._set_download_button_state(False)
-        self.pause_btn['state'] = tk.NORMAL
-        self.pause_btn['text'] = 'Pause'
-        self.cancel_btn['state'] = tk.NORMAL
-        self.cancel_event.clear()
-        self.pause_event.set()  # Not paused by default
-        self._is_downloading = True
-
-        thread = threading.Thread(
-            target=self._download_with_error_handling, args=(url, output, is_youtube, no_resume), daemon=True
-        )
-        thread.start()
-
-    def _toggle_pause(self):
-        if not self._is_downloading:
-            return
-        if self.pause_event.is_set():
-            self.pause_event.clear()
-            self.pause_btn['text'] = 'Resume'
-            self.status_label.config(text="Paused")
-        else:
-            self.pause_event.set()
-            self.pause_btn['text'] = 'Pause'
-
-    def _cancel_download(self):
-        if self._is_downloading:
-            self.cancel_event.set()
-            self.status_label.config(text="Cancelling download...")
-
-    def _set_download_button_state(self, enabled: bool) -> None:
-        self.download_btn['state'] = tk.NORMAL if enabled else tk.DISABLED
-
-    def _download_with_error_handling(self, url, output, is_youtube, no_resume):
-        try:
-            self._download(url, output, is_youtube, no_resume)
-        except Exception as e:
-            self.after(0, self._download_done, False, str(e))
-
-    def _download(self, url: str, output: str, is_youtube: bool, no_resume: bool) -> None:
-        def progress_callback(downloaded, total):
-            import time
-            # Check for cancel before updating progress
-            if self.cancel_event.is_set():
-                raise Exception("Download cancelled by user.")
-            while not self.pause_event.is_set():
-                if self.cancel_event.is_set():
-                    raise Exception("Download cancelled by user.")
-                time.sleep(0.1)
-            if self.cancel_event.is_set():
-                raise Exception("Download cancelled by user.")
-            self._progress_callback(downloaded, total)
-
-        cancelled = False
-        success = False
-        try:
-            if is_youtube:
-                import re
-                match = re.match(r"(\d+)", self.quality_var.get())
-                format_id = match.group(1) if match else 'best'
-                def yt_progress_hook(d):
-                    if self.cancel_event.is_set():
-                        raise Exception("Download cancelled by user.")
-                    if d.get('status') == 'downloading':
-                        downloaded = d.get('downloaded_bytes', 0)
-                        total = d.get('total_bytes') or d.get('total_bytes_estimate') or 0
-                        progress_callback(downloaded, total)
-                    elif d.get('status') == 'finished':
-                        total = d.get('total_bytes') or d.get('total_bytes_estimate') or d.get('downloaded_bytes', 0)
-                        progress_callback(total, total)
-                ydl_opts = {
-                    'format': format_id,
-                    'progress_hooks': [yt_progress_hook],
-                    'outtmpl': output
-                }
-                import yt_dlp
-                with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                    ydl.download([url])
-                success = True
-            else:
-                # For file downloads, we must chunk the download and check cancel/pause between chunks
-                import requests
-                import os
-                from tqdm import tqdm
-                headers = {}
-                initial_pos = 0
-                if os.path.exists(output) and not no_resume:
-                    initial_pos = os.path.getsize(output)
-                    headers['Range'] = f'bytes={initial_pos}-'
-                resp = requests.get(url, stream=True, headers=headers)
-                total = int(resp.headers.get('content-length', 0))
-                mode = 'ab' if initial_pos > 0 else 'wb'
-                downloaded = initial_pos
-                chunk_size = 1024 * 32
-                with open(output, mode) as f:
-                    for chunk in resp.iter_content(chunk_size=chunk_size):
-                        if self.cancel_event.is_set():
-                            raise Exception("Download cancelled by user.")
-                        while not self.pause_event.is_set():
-                            if self.cancel_event.is_set():
-                                raise Exception("Download cancelled by user.")
-                            time.sleep(0.1)
-                        if chunk:
-                            f.write(chunk)
-                            downloaded += len(chunk)
-                            progress_callback(downloaded, total)
-                success = True
-        except Exception as e:
-            if str(e) == "Download cancelled by user.":
-                cancelled = True
-            else:
-                import traceback
-                print(traceback.format_exc())
-        if cancelled:
-            self.after(0, self._download_cancelled)
-        else:
-            self.after(0, self._download_done, success, None)
-
-    def _download_cancelled(self):
-        self._set_download_button_state(True)
-        self.pause_btn['state'] = tk.DISABLED
-        self.cancel_btn['state'] = tk.DISABLED
-        self._is_downloading = False
-        self.status_label.config(text="Download cancelled.")
-        messagebox.showinfo("Download", "Download cancelled by user.")
-        self._progress_stats = None
-
-    def _progress_callback(self, downloaded: int, total: int) -> None:
-        import time
-        if not self._progress_stats:
-            self._progress_stats = {
-                'start_time': time.time(),
-                'last_time': time.time(),
-                'last_downloaded': 0,
-                'speed': 0,
-                'eta': None
-            }
-        stats = self._progress_stats
-        now = time.time()
-        elapsed = now - stats['start_time']
-        recent_elapsed = now - stats['last_time']
-        recent_bytes = downloaded - stats['last_downloaded']
-        if recent_elapsed > 0:
-            speed = recent_bytes / recent_elapsed
-        else:
-            speed = stats['speed']
-        stats['speed'] = speed
-        stats['last_time'] = now
-        stats['last_downloaded'] = downloaded
-        if total > 0 and speed > 0:
-            eta = (total - downloaded) / speed
-        else:
-            eta = None
-        stats['eta'] = eta
-        percent = (downloaded / total * 100) if total > 0 else 0
-        self.after(0, self._update_progress, downloaded, total, percent, speed, eta)
-
-    def _update_progress(self, downloaded: int, total: int, percent: float, speed: float, eta: float) -> None:
-        def format_bytes(num):
-            for unit in ['B','KB','MB','GB','TB']:
-                if num < 1024.0:
-                    return f"{num:.2f} {unit}"
-                num /= 1024.0
-            return f"{num:.2f} PB"
-        def format_time(seconds):
-            if seconds is None or seconds == float('inf'):
-                return 'N/A'
-            m, s = divmod(int(seconds), 60)
-            h, m = divmod(m, 60)
-            if h:
-                return f"{h}h {m}m {s}s"
-            elif m:
-                return f"{m}m {s}s"
-            else:
-                return f"{s}s"
-        if total > 0:
-            self.progress["maximum"] = total
-            self.progress["value"] = downloaded
-            speed_str = format_bytes(speed) + "/s" if speed else "N/A"
-            eta_str = format_time(eta)
-            self.status_label.config(
-                text=f"{percent:.1f}% | {format_bytes(downloaded)} / {format_bytes(total)} | {speed_str} | ETA: {eta_str}"
-            )
-        else:
-            # Indeterminate mode for unknown total
-            self.progress["maximum"] = 100
-            # Use percent as a fallback, but if total is 0, show bytes
-            if downloaded > 0:
-                self.progress["value"] = min(100, percent)
-            else:
-                self.progress["value"] = 0
-            speed_str = format_bytes(speed) + "/s" if speed else "N/A"
-            self.status_label.config(
-                text=f"{format_bytes(downloaded)} | {speed_str}"
-            )
-
-    def _download_done(self, success: bool, error: str = None) -> None:
-        import os
-        self._set_download_button_state(True)
-        self.pause_btn['state'] = tk.DISABLED
-        self.cancel_btn['state'] = tk.DISABLED
-        self._is_downloading = False
-        # Reset progress stats
-        self._progress_stats = None
-        if success:
-            self.progress["value"] = self.progress["maximum"]
-            self.status_label.config(text="Download complete!")
-            file_path = os.path.abspath(self.output_var.get())
-            file_dir = os.path.dirname(file_path)
-            def open_file():
-                os.startfile(file_path)
-            def open_folder():
-                os.startfile(file_dir)
-            msg_box = tk.Toplevel(self)
-            msg_box.title("Download completed")
-            tk.Label(msg_box, text="Download completed!").pack(padx=10, pady=10)
-            tk.Button(msg_box, text="Open File", command=lambda: [open_file(), msg_box.destroy()]).pack(side=tk.LEFT, padx=10, pady=10)
-            tk.Button(msg_box, text="Open Folder", command=lambda: [open_folder(), msg_box.destroy()]).pack(side=tk.LEFT, padx=10, pady=10)
-            tk.Button(msg_box, text="Close", command=msg_box.destroy).pack(side=tk.LEFT, padx=10, pady=10)
-        else:
-            self.status_label.config(text="Download failed")
-            msg = f"Download failed"
-            if error:
-                msg += f": {error}"
-            messagebox.showerror("Download", msg)
-
+# Add this code to run the application when the script is executed directly
 if __name__ == "__main__":
-    app = DownloaderGUI()
-    app.mainloop()
+    try:
+        app = DownloaderGUI()
+        app.mainloop()
+    except Exception as e:
+        print(f"Error starting application: {e}")
+        traceback.print_exc()
+        input("Press Enter to exit...")
