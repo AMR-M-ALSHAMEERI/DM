@@ -48,4 +48,4 @@ Tip: When modifying icons/assets in the app, ensure the application icon is embe
 
 ## License
 
-MIT
+[MIT](LICENSE)
