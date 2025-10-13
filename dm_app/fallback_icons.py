@@ -70,20 +70,4 @@ def get_icon(name: str, size: Optional[Tuple[int, int]] = None) -> tk.PhotoImage
             print(f"Critical error creating fallback icon: {e2}")
             # Last resort empty image
             return tk.PhotoImage(width=1, height=1)
-    center_x = width // 2
-    center_y = height // 2
-    
-    # Create a transparent background
-    transparent = " ".join([""] * (width * height))
-    image.put(transparent, to=(0, 0, width-1, height-1))
-    
-    # Draw circle (primitive approach)
-    for x in range(width):
-        for y in range(height):
-            # Check if point is within circle
-            if ((x - center_x) ** 2 + (y - center_y) ** 2) <= radius ** 2:
-                image.put(color, (x, y))
-    
-    # Cache the icon
-    _icon_cache[cache_key] = image
-    return image
+    # Unreachable fallback drawing code removed to avoid referencing undefined variables

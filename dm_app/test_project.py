@@ -7,7 +7,7 @@ import sys
 import pytest
 from unittest.mock import patch, MagicMock, PropertyMock
 import requests
-from project import (
+from dm_app.project import (
     validate_url, 
     download_file, 
     download_youtube, 
@@ -32,14 +32,14 @@ def mock_response():
 @pytest.fixture
 def mock_head_request(mock_response):
     """Fixture for mocking head requests"""
-    with patch('project.requests.head') as mock_head:
+    with patch('dm_app.project.requests.head') as mock_head:
         mock_head.return_value = mock_response
         yield mock_head
 
 @pytest.fixture
 def mock_get_request(mock_response):
     """Fixture for mocking get requests"""
-    with patch('project.requests.get') as mock_get:
+    with patch('dm_app.project.requests.get') as mock_get:
         mock_get.return_value = mock_response
         mock_get.return_value.iter_content.return_value = [b'test data']
         yield mock_get
@@ -56,8 +56,8 @@ def test_validate_url(mock_head_request):
 
 def test_download_file(mock_response):
     """Test file download functionality"""
-    with patch('project.requests.head') as mock_head, \
-         patch('project.requests.get') as mock_get:
+    with patch('dm_app.project.requests.head') as mock_head, \
+        patch('dm_app.project.requests.get') as mock_get:
         
         # Setup mocks
         mock_head.return_value = mock_response
@@ -71,8 +71,8 @@ def test_download_file(mock_response):
 
 def test_download_file_resume(mock_response):
     """Test file download resume functionality"""
-    with patch('project.requests.head') as mock_head, \
-         patch('project.requests.get') as mock_get:
+    with patch('dm_app.project.requests.head') as mock_head, \
+        patch('dm_app.project.requests.get') as mock_get:
         
         # Setup mocks
         mock_head.return_value = mock_response
@@ -95,11 +95,11 @@ def test_download_youtube():
         instance = mock_ydl.return_value.__enter__.return_value
         
         # Test with invalid URL
-        with patch('project.validate_url', return_value=False):
+        with patch('dm_app.project.validate_url', return_value=False):
             result = download_youtube("invalid_url")
             assert result == False
         
-        with patch('project.validate_url', return_value=True):
+        with patch('dm_app.project.validate_url', return_value=True):
             result = download_youtube("https://youtube.com/watch?v=test")
             assert result == True
             instance.download.assert_called_once()
@@ -114,8 +114,8 @@ def test_download_file_resume_supported(mock_head_request, mock_get_request):
 
 def test_download_file_resume_unsupported(mock_response):
     """Test fallback when server doesn't support resume"""
-    with patch('project.requests.head') as mock_head, \
-         patch('project.requests.get') as mock_get:
+    with patch('dm_app.project.requests.head') as mock_head, \
+        patch('dm_app.project.requests.get') as mock_get:
         
         # Setup head request
         mock_head.return_value = mock_response
@@ -136,7 +136,7 @@ def test_main_file_download():
     """Test main function with file download"""
     test_args = ['project.py', 'https://example.com/file.txt']
     with patch.object(sys, 'argv', test_args), \
-         patch('project.download_file', return_value=True) as mock_download:
+        patch('dm_app.project.download_file', return_value=True) as mock_download:
         assert main() == 0
         mock_download.assert_called_once()
 
@@ -144,7 +144,7 @@ def test_main_youtube_download():
     """Test main function with YouTube download"""
     test_args = ['project.py', '--youtube', 'https://youtube.com/watch?v=test']
     with patch.object(sys, 'argv', test_args), \
-         patch('project.download_youtube', return_value=True) as mock_yt:
+        patch('dm_app.project.download_youtube', return_value=True) as mock_yt:
         assert main() == 0
         mock_yt.assert_called_once()
 

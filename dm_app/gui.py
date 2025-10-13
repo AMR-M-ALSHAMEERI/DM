@@ -782,13 +782,15 @@ class DownloaderGUI(tk.Tk):
                 print(f"Error loading logo for icon: {e}")
 
         # Try importing the fallback icons first if normal icons fail
-        global ICONS_AVAILABLE
+        global ICONS_AVAILABLE, get_icon
         try:
             # Try fallback icons first to avoid errors with normal icons
             if not os.path.exists(os.path.join(os.path.dirname(__file__), 'fallback_icons.py')):
                 self._create_fallback_icons()
                 
-            from fallback_icons import get_icon
+            from fallback_icons import get_icon as _fallback_get_icon
+            # Rebind the module-level get_icon to the fallback implementation
+            get_icon = _fallback_get_icon
             ICONS_AVAILABLE = True
         except Exception as e:
             print(f"Could not load fallback icons: {e}")
@@ -1934,13 +1936,16 @@ def show_splash():
     splash.after(1800, splash.destroy)  # Show for 1.8 seconds
     splash.mainloop()
 
-# Add this code to run the application when the script is executed directly
-if __name__ == "__main__":
+def main() -> None:
+    """Entry point used by console_scripts and direct execution."""
     try:
-        show_splash()  # <-- Add this line before launching the main app
+        show_splash()
         app = DownloaderGUI()
         app.mainloop()
     except Exception as e:
         print(f"Error starting application: {e}")
         traceback.print_exc()
-        input("Press Enter to exit...")
+
+# Add this code to run the application when the script is executed directly
+if __name__ == "__main__":
+    main()

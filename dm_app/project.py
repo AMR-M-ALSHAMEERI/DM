@@ -20,6 +20,7 @@ import yt_dlp
 from tqdm import tqdm
 import json
 import time
+import shutil
 
 
 def main() -> int:
@@ -303,11 +304,37 @@ def download_youtube(
                     progress_callback(total, total)
             _youtube_progress_hook(d)
 
+        # Prefer MP4 where possible, but fall back to any best combination to avoid
+        # "Requested format is not available" errors on WebM/Opus-only uploads.
+        # Format priority:
+        # 1) best mp4 video + best m4a audio
+        # 2) best video+audio regardless of container
+        # 3) single best
         ydl_opts = {
-            'format': 'best',  # Use the best available format with both video and audio
+            'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo*+bestaudio/best',
             'progress_hooks': [hook],
             'outtmpl': '%(title)s.%(ext)s'
         }
+
+        # If ffmpeg is available on PATH, hint yt-dlp to use it explicitly.
+        try:
+            ffmpeg_path = shutil.which('ffmpeg') or shutil.which('ffmpeg.exe')
+            if ffmpeg_path:
+                # yt-dlp accepts either the directory or full path
+                ydl_opts['ffmpeg_location'] = os.path.dirname(ffmpeg_path)
+                ydl_opts['prefer_ffmpeg'] = True
+                # Force final output to mp4 when possible for broad compatibility
+                ydl_opts['merge_output_format'] = 'mp4'
+                # Ensure remux to MP4 (no re-encode) when feasible
+                ydl_opts['postprocessors'] = [
+                    {
+                        'key': 'FFmpegVideoRemuxer',
+                        'preferedformat': 'mp4'
+                    }
+                ]
+        except Exception:
+            # Non-fatal: proceed without explicit ffmpeg configuration
+            pass
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             print("Downloading video in best available quality...")
