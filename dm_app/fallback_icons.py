@@ -1,42 +1,70 @@
 """
 Fallback icon system for the downloader application.
-This avoids the complex Base64 encoding that might be causing issues.
+
+This module provides simple colored square icons when the full icon system
+(using Base64-encoded PNG images) is unavailable or causes issues.
+Uses basic Tkinter PhotoImage capabilities for maximum compatibility.
 """
 
 import tkinter as tk
 import os
 from typing import Tuple, Dict, Optional
 
-# Cache for created icons
+# Cache for created icons to improve performance
 _icon_cache = {}
 
 def get_colored_square(size: Tuple[int, int], color: str = "blue") -> tk.PhotoImage:
-    """Create a simple colored square icon with the specified size and color."""
+    """
+    Create a simple solid-colored square icon.
+    
+    Args:
+        size: (width, height) tuple in pixels
+        color: Color name or hex code (e.g., 'blue' or '#4287f5')
+        
+    Returns:
+        tk.PhotoImage: Icon suitable for use in Tkinter widgets
+        
+    Note:
+        Icons are cached to avoid redundant creation of identical icons.
+    """
     width, height = size
     
-    # Check if the icon is already in cache
+    # Check cache before creating new icon
     cache_key = f"{color}_{width}x{height}"
     if cache_key in _icon_cache:
         return _icon_cache[cache_key]
     
-    # Create a new icon using a more reliable method
+    # Create new icon pixel-by-pixel (slow but reliable)
     image = tk.PhotoImage(width=width, height=height)
     
-    # Fill rectangle with color using a simpler approach
+    # Fill each pixel with the specified color
     for x in range(width):
         for y in range(height):
             image.put(color, (x, y))
     
-    # Cache the icon
+    # Store in cache for future use
     _icon_cache[cache_key] = image
     return image
 
 def get_icon(name: str, size: Optional[Tuple[int, int]] = None) -> tk.PhotoImage:
-    """Get a simple colored icon based on the name."""
+    """
+    Get a colored icon by name with predefined color scheme.
+    
+    Args:
+        name: Icon identifier (e.g., 'download', 'youtube', 'pause')
+        size: Optional (width, height) tuple; defaults to (16, 16)
+        
+    Returns:
+        tk.PhotoImage: Colored square icon
+        
+    Note:
+        Each icon name maps to a specific color for visual consistency.
+        Unknown icon names default to light blue.
+    """
     if size is None:
         size = (16, 16)
     
-    # Define color scheme using HEX RGB values (well-supported format)
+    # Color mapping for different icon types (hex format for reliability)
     color_map = {
         "app_icon": "#4287f5",     # blue
         "download": "#4caf50",     # green
@@ -53,9 +81,9 @@ def get_icon(name: str, size: Optional[Tuple[int, int]] = None) -> tk.PhotoImage
         "link": "#2196f3",         # light blue
     }
     
-    color = color_map.get(name, "#2196f3")  # Default to light blue
+    color = color_map.get(name, "#2196f3")  # Default to light blue for unknown icons
     
-    # Try the cached icon creation
+    # Create icon with error handling
     try:
         return get_colored_square(size, color)
     except Exception as e:
@@ -68,6 +96,5 @@ def get_icon(name: str, size: Optional[Tuple[int, int]] = None) -> tk.PhotoImage
             return image
         except Exception as e2:
             print(f"Critical error creating fallback icon: {e2}")
-            # Last resort empty image
+            # Last resort: completely empty image
             return tk.PhotoImage(width=1, height=1)
-    # Unreachable fallback drawing code removed to avoid referencing undefined variables

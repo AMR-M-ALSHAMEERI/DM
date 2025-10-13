@@ -66,13 +66,30 @@ Examples:
         return 1
 
 def _validate_file_size(size: int) -> bool:
-    """Check if file size is within reasonable limits (< 10GB)"""
-    MAX_SIZE = 10 * 1024 * 1024 * 1024  # 10GB
+    """
+    Validate that file size is within reasonable limits.
+    
+    Args:
+        size: File size in bytes
+        
+    Returns:
+        bool: True if size is valid (between 0 and 10GB), False otherwise
+    """
+    MAX_SIZE = 10 * 1024 * 1024 * 1024  # 10GB limit to prevent excessive downloads
     return 0 < size < MAX_SIZE
-
-    # (Removed duplicate definition)
 def _get_remote_file_info(url: str) -> Tuple[int, str]:
-    """Helper function to get file size and content type"""
+    """
+    Retrieve remote file metadata using HTTP HEAD request.
+    
+    Args:
+        url: URL of the remote file
+        
+    Returns:
+        tuple: (file_size, content_type) where file_size is in bytes
+        
+    Raises:
+        ValueError: If file size exceeds maximum allowed limit
+    """
     try:
         response = requests.head(url, allow_redirects=True)
         size = int(response.headers.get('content-length', 0))
@@ -81,10 +98,20 @@ def _get_remote_file_info(url: str) -> Tuple[int, str]:
         content_type = response.headers.get('content-type', '').lower()
         return size, content_type
     except requests.RequestException:
-        # If HEAD request fails, return defaults so download can continue
+        # HEAD request failed; return defaults to allow download attempt
         return 0, ''
 
 def get_category(filename, content_type=None):
+    """
+    Determine file category based on extension or MIME type.
+    
+    Args:
+        filename: Name of the file (used to extract extension)
+        content_type: Optional MIME type from HTTP headers
+        
+    Returns:
+        str: Category name ('Video', 'Audio', 'Document', 'Image', 'Archive', or 'Other')
+    """
     ext = os.path.splitext(filename)[1].lower()
     if ext in ['.mp4', '.avi', '.mov', '.mkv']:
         return 'Video'
@@ -97,6 +124,7 @@ def get_category(filename, content_type=None):
     elif ext in ['.zip', '.rar', '.7z']:
         return 'Archive'
     else:
+        # Fallback to MIME type analysis if extension is unrecognized
         if content_type:
             if 'video' in content_type:
                 return 'Video'
@@ -109,6 +137,15 @@ def get_category(filename, content_type=None):
         return 'Other'
 
 def save_history_entry(entry):
+    """
+    Append a download entry to the history.json file.
+    
+    Args:
+        entry: Dictionary containing download metadata (url, filename, timestamp, etc.)
+        
+    Note:
+        Creates history.json if it doesn't exist. Handles corrupted files gracefully.
+    """
     history_path = os.path.join(os.path.dirname(__file__), 'history.json')
     try:
         if os.path.exists(history_path):
@@ -126,7 +163,7 @@ def save_history_entry(entry):
         print(f"Error handling history file: {e}")
         history = []
     
-    # Ensure filename is absolute
+    # Convert filename to absolute path for consistency
     entry["filename"] = os.path.abspath(entry["filename"])
     
     history.append(entry)
@@ -204,29 +241,30 @@ def download_file(
                     print("Warning: Attempting to overwrite in GUI mode without confirmation")
                     return False
                 else:
-                    # CLI mode, prompt for confirmation
+                    # CLI mode: prompt user for overwrite confirmation
                     response = input(f"File {filename} exists. Overwrite? (y/n): ")
                     if response.lower() != 'y':
                         print("Download cancelled")
                         return False
                     headers = {}
-                    mode = 'wb'  # Write mode for fresh download
+                    mode = 'wb'  # Overwrite mode
             else:
                 headers = {}
                 mode = 'wb'  # Write mode for fresh download
             
-        # Start download
+        # Initiate download with streaming enabled
         response = requests.get(url, stream=True, headers=headers)
         
-        if resume and response.status_code == 206:  # Partial content
+        if resume and response.status_code == 206:  # HTTP 206: Partial Content
             print(f"Resuming download from {initial_pos} bytes")
         elif resume and initial_pos > 0:
             print("Resume not supported by server, starting fresh download")
             initial_pos = 0
             mode = 'wb'
         
-        # Download with appropriate progress handling
+        # Download with progress tracking
         if progress_callback:
+            # GUI mode: use callback for progress updates
             downloaded = initial_pos
             with open(filename, mode) as file:
                 for data in response.iter_content(chunk_size=1024):
@@ -234,8 +272,8 @@ def download_file(
                     downloaded += size
                     progress_callback(downloaded, total_size)
             
-            # Ensure completion is reported
-            if downloaded > 0:  # Only report if something was downloaded
+            # Ensure final completion callback is sent
+            if downloaded > 0:
                 progress_callback(downloaded, max(downloaded, total_size))
         else:
             # CLI mode with tqdm progress bar
@@ -252,11 +290,12 @@ def download_file(
                     size = file.write(data)
                     progress_bar.update(size)
         
+        # Verify download completed successfully
         if not os.path.exists(filename) or os.path.getsize(filename) == 0:
             print("Error: Download failed - empty or missing file")
             return False
 
-        # Save to history on success
+        # Record successful download in history
         entry = {
             "url": url,
             "filename": os.path.abspath(filename),  # Ensure absolute path
@@ -280,20 +319,27 @@ def download_file(
 
 
 
-    # (Removed duplicate definition)
 def download_youtube(
     url: str, progress_callback: Optional[Callable[[int, int], None]] = None
 ) -> bool:
     """
-    Download a YouTube video at best available quality.
+    Download a YouTube video at the best available quality.
+    
+    Args:
+        url: YouTube video URL
+        progress_callback: Optional callback function for progress updates
+        
+    Returns:
+        bool: True if download successful, False otherwise
     """
     try:
-        # Validate YouTube URL
+        # Validate YouTube URL format
         if not validate_url(url) or 'youtube.com' not in url:
             print("Invalid YouTube URL")
             return False
 
         def hook(d):
+            """Progress hook for yt-dlp to report download status"""
             if progress_callback:
                 if d.get('status') == 'downloading':
                     downloaded = d.get('downloaded_bytes', 0)
@@ -304,28 +350,26 @@ def download_youtube(
                     progress_callback(total, total)
             _youtube_progress_hook(d)
 
-        # Prefer MP4 where possible, but fall back to any best combination to avoid
-        # "Requested format is not available" errors on WebM/Opus-only uploads.
-        # Format priority:
-        # 1) best mp4 video + best m4a audio
-        # 2) best video+audio regardless of container
-        # 3) single best
+        # Format selection strategy to maximize compatibility:
+        # 1) Prefer: best MP4 video + best M4A audio (widely compatible)
+        # 2) Fallback: best video+audio in any container
+        # 3) Final fallback: single best available format
         ydl_opts = {
             'format': 'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo*+bestaudio/best',
             'progress_hooks': [hook],
             'outtmpl': '%(title)s.%(ext)s'
         }
 
-        # If ffmpeg is available on PATH, hint yt-dlp to use it explicitly.
+        # Auto-detect and configure ffmpeg if available on system PATH
         try:
             ffmpeg_path = shutil.which('ffmpeg') or shutil.which('ffmpeg.exe')
             if ffmpeg_path:
-                # yt-dlp accepts either the directory or full path
+                # Configure yt-dlp to use detected ffmpeg installation
                 ydl_opts['ffmpeg_location'] = os.path.dirname(ffmpeg_path)
                 ydl_opts['prefer_ffmpeg'] = True
-                # Force final output to mp4 when possible for broad compatibility
+                # Output format: MP4 for maximum compatibility
                 ydl_opts['merge_output_format'] = 'mp4'
-                # Ensure remux to MP4 (no re-encode) when feasible
+                # Use remuxer to avoid re-encoding (faster, lossless)
                 ydl_opts['postprocessors'] = [
                     {
                         'key': 'FFmpegVideoRemuxer',
@@ -333,18 +377,18 @@ def download_youtube(
                     }
                 ]
         except Exception:
-            # Non-fatal: proceed without explicit ffmpeg configuration
+            # ffmpeg detection failed; continue without it (may limit format options)
             pass
 
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             print("Downloading video in best available quality...")
             ydl.download([url])
-            # Try to get output filename
+            # Extract metadata to determine output filename
             info = ydl.extract_info(url, download=False)
             title = info.get('title', 'youtube_video')
             ext = info.get('ext', 'mp4')
             filename = f"{title}.{ext}"
-        # Save to history on success
+        # Record successful download in history
         entry = {
             "url": url,
             "filename": os.path.abspath(filename),
@@ -361,7 +405,12 @@ def download_youtube(
         return False
 
 def _youtube_progress_hook(d):
-    """Helper function to display YouTube download progress"""
+    """
+    Display YouTube download progress in console (CLI mode).
+    
+    Args:
+        d: Progress dictionary from yt-dlp containing status and metrics
+    """
     if d['status'] == 'downloading':
         percentage = d.get('_percent_str', 'N/A')
         speed = d.get('_speed_str', 'N/A')
@@ -372,7 +421,17 @@ def _youtube_progress_hook(d):
 
 def validate_url(url: str) -> bool:
     """
-    Validate if a given URL is properly formatted and accessible.
+    Validate URL format and accessibility.
+    
+    Args:
+        url: URL string to validate
+        
+    Returns:
+        bool: True if URL is well-formed and potentially accessible
+        
+    Note:
+        Accepts HTTP 200, 206 (partial content), and 403 (forbidden) responses.
+        Some servers block HEAD requests but allow GET, so 403 is treated as valid.
     """
     try:
         result = urlparse(url)
@@ -383,11 +442,10 @@ def validate_url(url: str) -> bool:
             return False
         try:
             response = requests.head(url, allow_redirects=True, timeout=5)
-            # Treat common success codes and "forbidden" (403) as valid to handle
-            # environments where HEAD requests are blocked but the URL exists.
+            # Accept common success codes and 403 (servers that block HEAD requests)
             return response.status_code in [200, 206, 403]
         except requests.RequestException:
-            # Assume URL is valid if format is correct but network is unavailable
+            # Network unavailable; assume URL is valid if format is correct
             return True
     except ValueError:
         return False

@@ -10,7 +10,7 @@ from datetime import datetime
 import collections
 import re
 
-# Try to import PIL - if not available, provide fallback
+# Attempt to import PIL (Pillow) for image handling
 PIL_AVAILABLE = False
 try:
     from PIL import Image, ImageTk
@@ -28,23 +28,23 @@ except ImportError:
         print("Icons will be disabled. Run 'pip install Pillow' to enable them.")
         PIL_AVAILABLE = False
 
-# Import get_icon with fallback (prefer fully-qualified package imports for PyInstaller)
+# Import icon system with multiple fallback strategies for reliability
 ICONS_AVAILABLE = False
 if PIL_AVAILABLE:
     try:
-        # Prefer fully-qualified package import
+        # Primary: Try fully-qualified package import (required for PyInstaller)
         from dm_app.icons import get_icon  # type: ignore
         ICONS_AVAILABLE = True
     except Exception:
         try:
-            # Fallback to local import when running from source
+            # Secondary: Try local import (for running from source)
             from icons import get_icon  # type: ignore
             ICONS_AVAILABLE = True
         except Exception:
-            # Try to create the icons module automatically
+            # Tertiary: Use fallback icon system (simple colored squares)
             try:
                 print("Icons module not found or has errors, using fallback icons...")
-                # Import the fallback icon system instead
+                # Try to import existing fallback module
                 try:
                     from dm_app.fallback_icons import get_icon  # type: ignore
                     ICONS_AVAILABLE = True
@@ -56,7 +56,7 @@ if PIL_AVAILABLE:
                         print("Using local fallback icons system")
                     except Exception:
                         print("Creating fallback_icons.py")
-                        # Create the fallback_icons.py file if it doesn't exist
+                        # Auto-generate fallback_icons.py if missing
                         fallback_path = os.path.join(os.path.dirname(__file__), 'fallback_icons.py')
                         with open(fallback_path, 'w') as f:
                             f.write('''"""
@@ -141,8 +141,19 @@ def get_icon(name: str, size: Optional[Tuple[int, int]] = None) -> tk.PhotoImage
 else:
     ICONS_AVAILABLE = False
 
-# Small helper to load a sibling .py module by path when package imports fail (helps in PyInstaller bundles)
+# Utility function to dynamically load Python modules from file paths
+# Useful for PyInstaller bundles where package imports may fail
 def _load_local_module(module_name: str, file_name: str):
+    """
+    Load a Python module from a file path when package imports fail.
+    
+    Args:
+        module_name: Name to register the module under in sys.modules
+        file_name: Filename (e.g., 'project.py') relative to current directory
+        
+    Returns:
+        The loaded module object, or None if loading failed
+    """
     try:
         import importlib.util
         module_path = os.path.join(os.path.dirname(__file__), file_name)
@@ -157,14 +168,16 @@ def _load_local_module(module_name: str, file_name: str):
         pass
     return None
 
-# Import project module (prefer fully-qualified package import for PyInstaller)
+# Import download functions with fallback strategies
 try:
+    # Primary: Fully-qualified package import (for PyInstaller)
     from dm_app.project import download_file, download_youtube  # type: ignore
 except Exception:
     try:
+        # Secondary: Local import (for running from source)
         from project import download_file, download_youtube  # type: ignore
     except Exception:
-        # Last resort: load from the neighboring project.py file
+        # Tertiary: Load from file path as last resort
         _proj = _load_local_module('project', 'project.py')
         if _proj is not None:
             download_file = getattr(_proj, 'download_file')
@@ -172,7 +185,7 @@ except Exception:
         else:
             raise ImportError("Could not import 'project' module.")
 
-# Ensure dm_app is on sys.path when running from a PyInstaller bundle
+# Configure sys.path for PyInstaller bundles to enable local imports
 try:
     THIS_DIR = os.path.dirname(os.path.abspath(__file__))
     PKG_ROOT = os.path.abspath(os.path.join(THIS_DIR))
@@ -184,18 +197,37 @@ try:
 except Exception:
     pass
 
-# Helper: get path to bundled resources (works in dev and PyInstaller)
+# Utility functions for resource management
+
 def resource_path(relative_path: str) -> str:
-    """Return absolute path to resource, works for dev and PyInstaller."""
+    """
+    Get absolute path to resource file, compatible with both development and PyInstaller.
+    
+    Args:
+        relative_path: Relative path to resource (e.g., 'logo.png')
+        
+    Returns:
+        str: Absolute path to the resource file
+        
+    Note:
+        PyInstaller extracts bundled files to a temporary folder (_MEIPASS).
+        This function handles both scenarios automatically.
+    """
     try:
-        # PyInstaller creates a temp folder and stores path in _MEIPASS
+        # PyInstaller stores temporary files in _MEIPASS
         base_path = sys._MEIPASS  # type: ignore[attr-defined]
     except Exception:
         base_path = os.path.dirname(__file__)
     return os.path.join(base_path, relative_path)
 
-# Helper: set icon for any Tk window (prefers .ico for taskbar)
 def set_window_icon(win: tk.Tk | tk.Toplevel, fallback_photo: "ImageTk.PhotoImage | None" = None) -> None:
+    """
+    Set application icon for window, preferring .ico format for Windows taskbar.
+    
+    Args:
+        win: Tkinter window (Tk or Toplevel)
+        fallback_photo: PhotoImage to use if .ico file is unavailable
+    """
     try:
         ico = resource_path("logo.ico")
         if os.path.exists(ico):
@@ -209,11 +241,21 @@ def set_window_icon(win: tk.Tk | tk.Toplevel, fallback_photo: "ImageTk.PhotoImag
         except Exception:
             pass
 
-# Create tooltip class
-class ToolTip:
-    """Lightweight tooltip with delay and single active instance to avoid flicker."""
+# Tooltip system for enhanced user interface
 
-    # Class-level state to keep at most one tooltip visible
+class ToolTip:
+    """
+    Lightweight tooltip implementation with hover delay and smooth fade effects.
+    
+    Features:
+    - Single active tooltip at a time (prevents clutter)
+    - Configurable hover delay before showing
+    - Smooth opacity fade-in/fade-out animations
+    - Follows mouse cursor on motion
+    - Auto-hides when mouse leaves widget
+    """
+
+    # Class-level state ensures only one tooltip is visible at a time
     _active_tip = None  # type: tk.Toplevel | None
     _active_widget = None  # type: tk.Widget | None
     _active_after_id = None  # type: str | None
