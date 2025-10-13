@@ -2,7 +2,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="dm-app",
-    version="1.0.0",
+    version="1.0.1",
     description="A simple launcher app with GUI.",
     author="HUTHAYFA-A-ALYOSEFY, AMR-M-ALSHAMEERI",
     packages=find_packages(),

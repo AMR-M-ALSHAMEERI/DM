@@ -1904,7 +1904,7 @@ def get_icon(name: str, size: Optional[Tuple[int, int]] = None) -> tk.PhotoImage
             logo_label.pack(pady=(0, 16))
         
         # Other info below the logo
-        ttk.Label(frame, text="Version 1.0", font=("", 12)).pack()
+        ttk.Label(frame, text="Version 1.0.1", font=("", 12)).pack()
         ttk.Label(frame, text="A powerful download management application", font=("", 11)).pack(pady=7)
         ttk.Separator(frame).pack(fill=tk.X, pady=12)
         ttk.Label(frame, text="© 2025").pack()
@@ -1972,7 +1972,7 @@ def show_splash():
     except Exception:
         pass
     tk.Label(splash, text="Flash Download Manager", font=("Arial", 18, "bold"), bg="white").pack(pady=(0, 5))
-    tk.Label(splash, text="Version 1.0", font=("Arial", 12), bg="white").pack()
+    tk.Label(splash, text="Version 1.0.1", font=("Arial", 12), bg="white").pack()
     tk.Label(splash, text="Loading...", font=("Arial", 11), bg="white", fg="#888").pack(pady=(20, 0))
 
     splash.after(1800, splash.destroy)  # Show for 1.8 seconds
